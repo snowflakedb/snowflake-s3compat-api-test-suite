@@ -37,6 +37,45 @@ public class TestUtils {
     }
 
     /**
+     * Expect an authentication / authorization error from function call. AWS S3 answers 403, other services may
+     * answer with another 4xx status code (for example 401 or 400); per the Readme, troubleshooting item 2,
+     * that is accepted as long as the service returns a reasonable error. The call still fails if there is no
+     * error, if the status is not a 4xx (so 2xx, 3xx, 5xx fail), or if the failure is not an error response of
+     * the service (timeouts, connection errors...).
+     *
+     * @param cbt The function call that would throw exception
+     * @param expectedStatusCode Status code AWS S3 returns, 403
+     * @param expectedErrorCode Error code AWS S3 returns, for example "InvalidAccessKeyId"
+     * @param expectedMsg Expected error message, not verified.
+     */
+    public static void functionCallThrowsAuthException(CodeBlockThrows cbt, Integer expectedStatusCode, String expectedErrorCode, String expectedMsg) throws Exception {
+        try {
+            cbt.invoke();
+        } catch (S3CompatApiException ex) {
+            assertClientErrorStatus(expectedStatusCode, expectedErrorCode, ex.getStatusCode(), ex.getErrorCode());
+            return;
+        } catch (Exception ex) {
+            Assertions.fail("Expected an S3CompatApiException, but got " + ex, ex);
+        }
+        throw new Exception("Expected an S3CompatApiException, but no exception caught.");
+    }
+
+    /**
+     * Check the status of a negative case answered by the service: exactly the expected status is fine, any
+     * other 4xx is accepted with a log line, anything else fails.
+     */
+    public static void assertClientErrorStatus(Integer expectedStatusCode, String expectedErrorCode, int actualStatusCode, String actualErrorCode) {
+        if (expectedStatusCode == actualStatusCode && (expectedErrorCode == null || Arrays.asList(expectedErrorCode.split("\\|")).contains(actualErrorCode))) {
+            return;
+        }
+        Assertions.assertTrue(actualStatusCode >= 400 && actualStatusCode < 500,
+                "negative case: expected a 4xx error like " + expectedStatusCode + " " + expectedErrorCode
+                        + ", got " + actualStatusCode + " " + actualErrorCode);
+        System.out.println("negative case: expected " + expectedStatusCode + " " + expectedErrorCode + ", got "
+                + actualStatusCode + " " + actualErrorCode + " (accepted per Readme troubleshooting 2)");
+    }
+
+    /**
      * Operations tested.
      */
     public enum OPERATIONS {

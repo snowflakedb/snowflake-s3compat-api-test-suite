@@ -43,7 +43,7 @@ How the clients are configured:
 | Endpoint | `END_POINT`, https unless a scheme is given | same |
 | Addressing | Virtual host style, path style with `PATH_STYLE_ACCESS=true` | same |
 | Signing | SigV4 | SigV4 |
-| Region | `REGION_1`. If blank or unknown (for example `unknown`), `auto` for Cloudflare R2 endpoints (`*.r2.cloudflarestorage.com`) and `us-west-2` otherwise | same |
+| Region | `REGION_1`. If blank or unknown (for example `unknown`), `auto` for Cloudflare R2 endpoints (`*.r2.cloudflarestorage.com`), the region in the host name of regional endpoints such as `s3.us-east-2.example.com`, and `us-west-2` otherwise | same |
 | Credentials | Static credentials; anonymous requests when none are given | same |
 | Checksums | The v2 default, a CRC checksum on every request (in a chunked body when uploading), is turned off: checksums are only calculated and validated when the API requires it. Many S3 compatible services reject the default. `DeleteObjects` requests carry a `Content-MD5` header. | n/a |
 | Uploads | Single `PutObject` request with a known content length (up to 5GB), no multipart upload | same |
@@ -81,7 +81,7 @@ Variables needed for running tests
        BUCKET_NAME_1              (required) The bucket name for testing, locate at REGION_1. Bucket versioning is optional.
        S3COMPAT_ACCESS_KEY        (required) Access key to used to acess to the above bucket.
        S3COMPAT_SECRET_KEY        (required) Secret key to used to access to the above bucket.
-       REGION_1                   Region for the above bucket, like us-east-1. If not provided, or unknown, it is derived from END_POINT: "auto" for Cloudflare R2, "us-west-2" otherwise.
+       REGION_1                   Region for the above bucket, like us-east-1. If not provided, or unknown, it is derived from END_POINT: "auto" for Cloudflare R2, the region in the host name of regional endpoints (s3.us-east-2.example.com), "us-west-2" otherwise.
        REGION_2                   Region that is different than REGION_1, like us-west-2. Default: us-east-1 (us-west-2 if REGION_1 is us-east-1).
        NOT_ACCESSIBLE_BUCKET      A bucket that is not accessible by the provided keys, at REGION_1. The tests on such a bucket are skipped if it is not provided.
        PREFIX_FOR_PAGE_LISTING    The prefix for testing listing large num of objects, at BUCKET_NAME_1, it needs to have over 1000 objects. If not provided, the tests create the objects under a new prefix and remove them at the end.
@@ -187,6 +187,7 @@ Below are some troubleshooting tips. When your tests fail, please refer to the s
 
    For some negative test cases, AWS S3 returns 404 or 403, while your APIs return 400 or other error codes, so your test fails as the error code is different from what the test case expects.
    This should be fine as long as your APIs return reasonable error codes and messages for those negative cases.
+   The authentication and authorization negative cases (invalid access key, invalid secret, anonymous request, not accessible bucket, expired or wrongly signed presigned url) accept any 4xx response and print a line like `negative case: expected 403 InvalidAccessKeyId, got 401 Unauthorized (accepted per Readme troubleshooting 2)`; a 2xx, 3xx or 5xx response, or a failure that is not an error response (timeout, connection error), still fails the test.
 
 3. Content range response header
 

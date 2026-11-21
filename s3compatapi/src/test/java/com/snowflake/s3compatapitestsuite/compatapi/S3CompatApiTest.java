@@ -160,23 +160,23 @@ class S3CompatApiTest {
                 "NoSuchBucket" /* expectedErrorCode */,
                 "The specified bucket does not exist" /* expectedErrorMsg */);
         // Negative test: invalid access key
-        TestUtils.functionCallThrowsException(() -> clientWithInvalidKeyId.getBucketLocation(EnvConstants.BUCKET_AT_REGION_1),
+        TestUtils.functionCallThrowsAuthException(() -> clientWithInvalidKeyId.getBucketLocation(EnvConstants.BUCKET_AT_REGION_1),
                 403 /* expectedStatusCode */,
                 "InvalidAccessKeyId" /* expectedErrorCode */,
                 "The AWS Access Key Id you provided does not exist in our records." /* expectedErrorMsg */);
         // Negative test: invalid secret key
-        TestUtils.functionCallThrowsException(() -> clientWithInvalidSecret.getBucketLocation(EnvConstants.BUCKET_AT_REGION_1),
+        TestUtils.functionCallThrowsAuthException(() -> clientWithInvalidSecret.getBucketLocation(EnvConstants.BUCKET_AT_REGION_1),
                 403 /* expectedStatusCode */,
                 "SignatureDoesNotMatch" /* expectedErrorCode */,
                 "The request signature we calculated does not match the signature you provided. Check your key and signing method." /* expectedErrorMsg */);
         // Negative test: no credentials provided, access denied.
-        TestUtils.functionCallThrowsException(() -> clientWithNoCredentials.getBucketLocation(EnvConstants.BUCKET_AT_REGION_1),
+        TestUtils.functionCallThrowsAuthException(() -> clientWithNoCredentials.getBucketLocation(EnvConstants.BUCKET_AT_REGION_1),
                 403 /* expectedStatusCode */,
                 "AccessDenied" /* expectedErrorCode */,
                 "Access Denied");
         // Negative test: get bucket location for an existing but not accessible bucket name.
         if (hasNotAccessibleBucket()) {
-            TestUtils.functionCallThrowsException(() -> clientWithRegion1.getBucketLocation(EnvConstants.BUCKET_EXISTS_BUT_NOT_ACCESSIBLE),
+            TestUtils.functionCallThrowsAuthException(() -> clientWithRegion1.getBucketLocation(EnvConstants.BUCKET_EXISTS_BUT_NOT_ACCESSIBLE),
                     403 /* expectedStatusCode */,
                     "AccessDenied" /* expectedErrorCode */,
                     "Access Denied");
@@ -200,18 +200,18 @@ class S3CompatApiTest {
                 "NoSuchBucket" /* expectedErrorCode */ ,
                 "The specified bucket does not exist" /* expectedRegionFromExceptionMsg */);
         // Negative test: put object by providing invalid access key id
-        TestUtils.functionCallThrowsException(() -> clientWithInvalidKeyId.putObject(EnvConstants.BUCKET_AT_REGION_1, prefix, EnvConstants.LOCAL_FILE_PATH_1),
+        TestUtils.functionCallThrowsAuthException(() -> clientWithInvalidKeyId.putObject(EnvConstants.BUCKET_AT_REGION_1, prefix, EnvConstants.LOCAL_FILE_PATH_1),
                 403 /* expectedStatusCode */,
                 "InvalidAccessKeyId" /* expectedErrorCode */,
                 "The AWS Access Key Id you provided does not exist in our records." /* expectedErrorMsg */);
         // Negative test: put object by providing invalid secret key
-        TestUtils.functionCallThrowsException(() -> clientWithInvalidSecret.putObject(EnvConstants.BUCKET_AT_REGION_1, prefix, EnvConstants.LOCAL_FILE_PATH_1),
+        TestUtils.functionCallThrowsAuthException(() -> clientWithInvalidSecret.putObject(EnvConstants.BUCKET_AT_REGION_1, prefix, EnvConstants.LOCAL_FILE_PATH_1),
                 403 /* expectedStatusCode */,
                 "SignatureDoesNotMatch" /* expectedErrorCode */,
                 "The request signature we calculated does not match the signature you provided. Check your key and signing method." /* expectedErrorMsg */);
         // Negative test: put object to an existing but not accessible bucket.
         if (hasNotAccessibleBucket()) {
-            TestUtils.functionCallThrowsException(() -> clientWithRegion1.putObject(EnvConstants.BUCKET_EXISTS_BUT_NOT_ACCESSIBLE, prefix, EnvConstants.LOCAL_FILE_PATH_1),
+            TestUtils.functionCallThrowsAuthException(() -> clientWithRegion1.putObject(EnvConstants.BUCKET_EXISTS_BUT_NOT_ACCESSIBLE, prefix, EnvConstants.LOCAL_FILE_PATH_1),
                     403 /* expectedStatusCode */,
                     "AccessDenied" /* expectedErrorCode */,
                     "Access Denied");
@@ -287,13 +287,13 @@ class S3CompatApiTest {
                 "NoSuchKey" /* expectedErrorCode */,
                 "The specified key does not exist." /* expectedErrorMsg */);
         // Negative test: get a file without providing credential.
-        TestUtils.functionCallThrowsException(() -> clientWithNoCredentials.getObject(EnvConstants.BUCKET_AT_REGION_1, filePath),
+        TestUtils.functionCallThrowsAuthException(() -> clientWithNoCredentials.getObject(EnvConstants.BUCKET_AT_REGION_1, filePath),
                 403 /* expectedStatusCode */,
                 "AccessDenied" /* expectedErrorCode */,
                 "Access Denied");
         // Negative test: get a file at an existing but not accessible bucket.
         if (hasNotAccessibleBucket()) {
-            TestUtils.functionCallThrowsException(() -> clientWithRegion1.getObject(EnvConstants.BUCKET_EXISTS_BUT_NOT_ACCESSIBLE, filePath),
+            TestUtils.functionCallThrowsAuthException(() -> clientWithRegion1.getObject(EnvConstants.BUCKET_EXISTS_BUT_NOT_ACCESSIBLE, filePath),
                     403 /* expectedStatusCode */,
                     "AccessDenied" /* expectedErrorCode */,
                     "Access Denied");
@@ -482,8 +482,9 @@ class S3CompatApiTest {
             }
             URL expiredUrl = new URL(forbiddenUrlStr);
             HttpURLConnection c = (HttpURLConnection) expiredUrl.openConnection();
-            Assertions.assertEquals(403, c.getResponseCode());
-            Assertions.assertEquals("Forbidden", c.getResponseMessage());
+            // AWS S3 answers 403 Forbidden; any other 4xx is accepted, see TestUtils.assertClientErrorStatus.
+            int responseCode = c.getResponseCode();
+            TestUtils.assertClientErrorStatus(403, "Forbidden", responseCode, c.getResponseMessage());
         } catch (IOException e) {
             Assertions.fail("Unexpected failure: " + e);
         } catch (InterruptedException e) {

@@ -5,18 +5,24 @@ package com.snowflake.s3compatapitestsuite.compatapi;
 
 import java.net.URI;
 import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Picks the signing region for an S3-compatible endpoint when the region is not known.
  *
  * <p>Mirrors how Snowflake picks the region for S3COMPAT locations: Cloudflare R2 endpoints use "auto"
- * and every other endpoint falls back to "us-west-2". A region is considered unknown when it is blank or
+ * and every other endpoint falls back to "us-west-2". Regional endpoints that carry their region in the host name,
+ * like s3.us-east-2.example.com or s3-us-east-2.example.com, use that region (the AWS SDK v1 does the same).
+ * A region is considered unknown when it is blank or
  * starts with "unknown" (for example "unknown_yet").
  */
 public final class RegionResolver {
     public static final String CLOUDFLARE_R2_DOMAIN_SUFFIX = ".r2.cloudflarestorage.com";
     public static final String CLOUDFLARE_R2_DEFAULT_REGION = "auto";
     public static final String S3COMPAT_DEFAULT_REGION = "us-west-2";
+
+    private static final Pattern REGION_IN_HOST = Pattern.compile("(?:^|\\.)s3[.-]([a-z]{2}(?:-[a-z]+)+-\\d+)\\.");
 
     private RegionResolver() {
     }
@@ -39,6 +45,12 @@ public final class RegionResolver {
         String host = host(endpoint);
         if (host != null && host.endsWith(CLOUDFLARE_R2_DOMAIN_SUFFIX)) {
             return CLOUDFLARE_R2_DEFAULT_REGION;
+        }
+        if (host != null) {
+            Matcher m = REGION_IN_HOST.matcher(host);
+            if (m.find()) {
+                return m.group(1);
+            }
         }
         return S3COMPAT_DEFAULT_REGION;
     }

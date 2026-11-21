@@ -119,34 +119,36 @@ public class PerfMeasurement {
     private static void tearDown() {
         clientWithRegion1.setMeasurementPerformance(false);
         try {
-            // cleanup all versions
-            List<DeleteRemoteObjectSpec> toDeleteList = new ArrayList<>();
-            for (VersionSummary v : clientWithRegion1.listVersions(bucketName, prefix, true /* useEncodeUrl*/, null /* maxKey */)) {
-                toDeleteList.add(new DeleteRemoteObjectSpec(v.getKey(), v.getVersionId()));
-                if (toDeleteList.size() == 1000) {
-                    clientWithRegion1.deleteObjects(bucketName, toDeleteList);
-                    toDeleteList.clear();
-                }
-            }
-            clientWithRegion1.deleteObjects(bucketName, toDeleteList);
-        } catch (Exception e) {
-            // listVersions is not supported by every service, remove the objects without version ids.
-            try {
-                List<DeleteRemoteObjectSpec> toDeleteList = new ArrayList<>();
-                for (ObjectSummary o : clientWithRegion1.listObjectsV2(bucketName, prefix, null)) {
-                    toDeleteList.add(new DeleteRemoteObjectSpec(o.getKey()));
-                    if (toDeleteList.size() == 1000) {
-                        clientWithRegion1.deleteObjects(bucketName, toDeleteList);
-                        toDeleteList.clear();
-                    }
-                }
-                clientWithRegion1.deleteObjects(bucketName, toDeleteList);
-            } catch (Exception e2) {
-                System.out.println("PerfMeasure cleanup fail. " + e2);
-                e2.printStackTrace();
+            // The copy object measurements write to "dst_" + prefix.
+            for (String prefixToDelete : new String[]{prefix, "dst_" + prefix}) {
+                deleteAllUnder(prefixToDelete);
             }
         } finally {
             clientWithRegion1.close();
+        }
+    }
+
+    /** Delete all the objects, including all versions if the service supports listing versions, under a prefix. */
+    private static void deleteAllUnder(String prefixToDelete) {
+        List<DeleteRemoteObjectSpec> toDeleteList = new ArrayList<>();
+        try {
+            for (VersionSummary v : clientWithRegion1.listVersions(bucketName, prefixToDelete, true /* useEncodeUrl*/, null /* maxKey */)) {
+                toDeleteList.add(new DeleteRemoteObjectSpec(v.getKey(), v.getVersionId()));
+            }
+        } catch (Exception e) {
+            // listVersions is not supported by every service, remove the objects without version ids.
+            toDeleteList.clear();
+            for (ObjectSummary o : clientWithRegion1.listObjectsV2(bucketName, prefixToDelete, null)) {
+                toDeleteList.add(new DeleteRemoteObjectSpec(o.getKey()));
+            }
+        }
+        try {
+            for (int from = 0; from < toDeleteList.size(); from += 1000) {
+                clientWithRegion1.deleteObjects(bucketName, toDeleteList.subList(from, Math.min(from + 1000, toDeleteList.size())));
+            }
+        } catch (Exception e) {
+            System.out.println("PerfMeasure cleanup fail. " + e);
+            e.printStackTrace();
         }
     }
 
