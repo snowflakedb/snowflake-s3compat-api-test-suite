@@ -21,6 +21,10 @@
         <argumentA>java.base/jdk.internal.misc=ALL-UNNAMED</argumentA>
         <argumentB>java.logging/java.util.logging=ALL-UNNAMED</argumentB>
         <argumentC>java.base/java.lang=ALL-UNNAMED</argumentC>
+        <aws.sdk.v1.version>1.12.62</aws.sdk.v1.version>
+        <aws.sdk.v2.version>2.59.6</aws.sdk.v2.version>
+        <!-- JUnit tags to exclude, e.g. -Ds3compat.excludedGroups=large-object to skip the 5GB upload test. -->
+        <s3compat.excludedGroups></s3compat.excludedGroups>
     </properties>
 
     <build>
@@ -49,6 +53,9 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>2.22.1</version>
+                <configuration>
+                    <excludedGroups>${s3compat.excludedGroups}</excludedGroups>
+                </configuration>
             </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
@@ -85,6 +92,11 @@
                             <addClasspath>true</addClasspath>
                             <classpathPrefix>dependency-jars/</classpathPrefix>
                         </manifest>
+                        <!-- spf4j needs JDK internals; this makes "java -jar" work on JDK 17+ without extra flags. -->
+                        <manifestEntries>
+                            <Add-Exports>java.base/jdk.internal.misc java.base/sun.nio.cs java.management/com.sun.jmx.mbeanserver</Add-Exports>
+                            <Add-Opens>java.base/java.lang java.logging/java.util.logging</Add-Opens>
+                        </manifestEntries>
                     </archive>
                 </configuration>
             </plugin>
@@ -110,10 +122,21 @@
     </build>
 
     <dependencies>
+        <!-- AWS SDK v1 and v2 are both on the classpath; the S3COMPAT_SDK_VERSION setting picks one at runtime. -->
         <dependency>
             <groupId>com.amazonaws</groupId>
             <artifactId>aws-java-sdk-s3</artifactId>
-            <version>1.12.62</version>
+            <version>${aws.sdk.v1.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>software.amazon.awssdk</groupId>
+            <artifactId>s3</artifactId>
+            <version>${aws.sdk.v2.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>software.amazon.awssdk</groupId>
+            <artifactId>apache-client</artifactId>
+            <version>${aws.sdk.v2.version}</version>
         </dependency>
         <dependency>
             <groupId>org.apache.logging.log4j</groupId>
@@ -182,9 +205,9 @@
             <version>1.11.0</version>
         </dependency>
         <dependency>
-            <groupId>org.slf4j</groupId>
-            <artifactId>slf4j-log4j12</artifactId>
-            <version>1.7.36</version>
+            <groupId>org.apache.logging.log4j</groupId>
+            <artifactId>log4j-slf4j-impl</artifactId>
+            <version>2.17.2</version>
         </dependency>
     </dependencies>
 

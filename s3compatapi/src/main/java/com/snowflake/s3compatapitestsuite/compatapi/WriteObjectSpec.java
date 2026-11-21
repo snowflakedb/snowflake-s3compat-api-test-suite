@@ -159,7 +159,7 @@ public class WriteObjectSpec {
      * @throws IOException if the call to inputStreamSupplier.get() throws one
      */
     @NotNull
-    InputStream getInputStream() throws IOException {
+    public InputStream getInputStream() throws IOException {
         InputStream is = getInputStreamHelper(this.inputStreamSupplier);
         // Ensure that we're not reusing a stream. We're comparing the stream
         // we got from the most recent call to the stream supplier with the stream

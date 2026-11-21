@@ -3,32 +3,37 @@
  */
 package com.snowflake.s3compatapitestsuite.util;
 
-import com.amazonaws.services.s3.model.AmazonS3Exception;
+import com.snowflake.s3compatapitestsuite.compatapi.S3CompatApiException;
 import org.junit.jupiter.api.Assertions;
+
+import java.util.Arrays;
 
 public class TestUtils {
     /**
      * Expect exception from function call
      * @param cbt The function call that would throw exception
      * @param expectedStatusCode Expected status code from the exception
-     * @param expectedErrorCode Expected error code from the exception
+     * @param expectedErrorCode Expected error code from the exception. Several acceptable codes can be given
+     *                          separated by '|'; this is for HEAD requests, which have no response body, so
+     *                          the error code is made up by the SDK and differs between SDK v1 and v2.
      * @param expectedMsg Expected error message.
      * @throws Exception
      */
     public static void functionCallThrowsException(CodeBlockThrows cbt, Integer expectedStatusCode, String expectedErrorCode, String expectedMsg) throws Exception {
         try {
             cbt.invoke();
-        } catch (AmazonS3Exception ex) {
+        } catch (S3CompatApiException ex) {
             Assertions.assertEquals(expectedStatusCode, ex.getStatusCode());
-            Assertions.assertEquals(expectedErrorCode, ex.getErrorCode());
+            Assertions.assertTrue(Arrays.asList(expectedErrorCode.split("\\|")).contains(ex.getErrorCode()),
+                    "Expected error code " + expectedErrorCode + " but got " + ex.getErrorCode());
             // error message does not need to exactly like aws response
             // Assertions.assertEquals(expectedMsg, ex.getErrorMessage());
             return;
         } catch (Exception ex) {
-            Assertions.fail("Expected an AmazonS3Exception, but got " + ex);
+            Assertions.fail("Expected an S3CompatApiException, but got " + ex, ex);
         }
         // Should be un-reachable
-        throw new Exception("Expected an AmazonS3Exception, but no exception caught.");
+        throw new Exception("Expected an S3CompatApiException, but no exception caught.");
     }
 
     /**

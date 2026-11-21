@@ -3,34 +3,26 @@
  */
 package com.snowflake.s3compatapitestsuite.compatapi;
 
-import com.amazonaws.services.s3.model.S3Object;
-
-import java.io.InputStream;
-
+/**
+ * SDK neutral description of an object returned by a get object request. The content stream is not
+ * exposed: the tests only validate the response headers.
+ */
 public class S3CompatObject {
 
-    private InputStream inputStream;
-    private String eTag;
-    private long contentLength;
-    private String versionId;
-    private String bucketName;
-    private String key;
-    private String contentRange = null;
+    private final String eTag;
+    private final long contentLength;
+    private final String versionId;
+    private final String bucketName;
+    private final String key;
+    private final String contentRange;
 
-    /**
-     * Constuctor for an S3CompatObject
-     * @param s3Object s3Object
-     */
-    public S3CompatObject(S3Object s3Object) {
-        this.inputStream = s3Object.getObjectContent();
-        this.eTag = s3Object.getObjectMetadata().getETag();
-        this.contentLength = s3Object.getObjectMetadata().getContentLength();
-        this.versionId = s3Object.getObjectMetadata().getVersionId();
-        this.bucketName = s3Object.getBucketName();
-        this.key = s3Object.getKey();
-        if (s3Object.getObjectMetadata().getContentRange() != null) {
-            this.contentRange = s3Object.getObjectMetadata().getRawMetadataValue("Content-Range").toString();
-        }
+    public S3CompatObject(String eTag, long contentLength, String versionId, String bucketName, String key, String contentRange) {
+        this.eTag = eTag;
+        this.contentLength = contentLength;
+        this.versionId = versionId;
+        this.bucketName = bucketName;
+        this.key = key;
+        this.contentRange = contentRange;
     }
 
     public String getETag() {
@@ -53,6 +45,7 @@ public class S3CompatObject {
         return key;
     }
 
+    /** The Content-Range response header, null if the response has none. */
     public String getContentRange() {
         return contentRange;
     }

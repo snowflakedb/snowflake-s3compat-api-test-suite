@@ -3,13 +3,9 @@
  */
 package com.snowflake.s3compatapitestsuite.compatapi;
 
-import com.amazonaws.auth.*;
-import com.amazonaws.services.s3.model.PutObjectResult;
-import com.amazonaws.services.s3.model.S3VersionSummary;
 import com.snowflake.s3compatapitestsuite.EnvConstants;
 import com.snowflake.s3compatapitestsuite.util.TestUtils;
 
-import org.apache.log4j.BasicConfigurator;
 import org.junit.jupiter.api.*;
 
 import java.io.*;
@@ -20,81 +16,143 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * Test s3compat api calls needed for Snowflake.
- * This test will require filling in some static values for testing purpose.
+ * See the Readme for the environment variables to provide. The AWS SDK used (v2 by default, or v1) is
+ * selected with S3COMPAT_SDK_VERSION.
  */
 class S3CompatApiTest {
     /** A client created without providing specific region. */
-    private static S3CompatStorageClient clientWithNoRegionSpecified;
+    private static StorageClient clientWithNoRegionSpecified;
     /** A client created with region TestConstants.region1 provided. */
-    private static S3CompatStorageClient clientWithRegion1;
+    private static StorageClient clientWithRegion1;
     /** A client created with region TestConstants.region2 provided. */
-    private static S3CompatStorageClient clientWithRegion2;
+    private static StorageClient clientWithRegion2;
     /** A client created with an invalid access key id. */
     private static StorageClient clientWithInvalidKeyId;
     /** A client created with an invalid secret key id. */
     private static StorageClient clientWithInvalidSecret;
     /** A client created without providing any credentials. */
     private static StorageClient clientWithNoCredentials;
-    /** AWS credentials. */
-    private static AWSCredentialsProvider credentialsProvider;
+    /** Valid credentials. */
+    private static S3CompatCredentials credentials;
+    /** Objects for the page listing tests, created on first use. */
+    private static PageListingFixture pageListingFixture;
+    /** The client that created the page listing objects, it outlives the clients of the single tests. */
+    private static StorageClient pageListingClient;
     /** A prefix will be updated for each test. */
     private static String prefix = "";
     @BeforeEach
     public void setupBase() throws RuntimeException{
-       // BasicConfigurator.configure();
         EnvConstants.setUpParameterValues();
-        credentialsProvider = new AWSStaticCredentialsProvider(new BasicAWSCredentials(EnvConstants.ACCESS_KEY, EnvConstants.SECRET_KEY));
-        BasicAWSCredentials wrongKeyId = new BasicAWSCredentials("invalid_access_key_id", credentialsProvider.getCredentials().getAWSSecretKey());
-        BasicAWSCredentials wrongSecret = new BasicAWSCredentials(credentialsProvider.getCredentials().getAWSAccessKeyId(), "invalid_key_id");
-        clientWithRegion1 = new S3CompatStorageClient(credentialsProvider, EnvConstants.REGION_1, EnvConstants.ENDPOINT);
-        clientWithRegion2 = new S3CompatStorageClient(credentialsProvider, EnvConstants.REGION_2, EnvConstants.ENDPOINT);
-        clientWithNoRegionSpecified = new S3CompatStorageClient(credentialsProvider, null, EnvConstants.ENDPOINT);
-        clientWithInvalidKeyId = new S3CompatStorageClient(new AWSStaticCredentialsProvider(wrongKeyId), EnvConstants.REGION_1, EnvConstants.ENDPOINT);
-        clientWithInvalidSecret = new S3CompatStorageClient(new AWSStaticCredentialsProvider(wrongSecret), EnvConstants.REGION_1, EnvConstants.ENDPOINT);
-        clientWithNoCredentials = new S3CompatStorageClient(null, EnvConstants.REGION_1, EnvConstants.ENDPOINT);
+        credentials = new S3CompatCredentials(EnvConstants.ACCESS_KEY, EnvConstants.SECRET_KEY);
+        S3CompatCredentials wrongKeyId = new S3CompatCredentials(nonExistingAccessKeyId(credentials.getAccessKey()), credentials.getSecretKey());
+        S3CompatCredentials wrongSecret = new S3CompatCredentials(credentials.getAccessKey(), "invalid_key_id");
+        clientWithRegion1 = StorageClientFactory.create(credentials, EnvConstants.REGION_1);
+        clientWithRegion2 = StorageClientFactory.create(credentials, EnvConstants.REGION_2);
+        clientWithNoRegionSpecified = StorageClientFactory.create(credentials, null);
+        clientWithInvalidKeyId = StorageClientFactory.create(wrongKeyId, EnvConstants.REGION_1);
+        clientWithInvalidSecret = StorageClientFactory.create(wrongSecret, EnvConstants.REGION_1);
+        clientWithNoCredentials = StorageClientFactory.create(null, EnvConstants.REGION_1);
+    }
+    /**
+     * An access key id that does not exist but looks like a real one (same length and characters), as some
+     * services validate the format of the access key id before looking it up.
+     */
+    static String nonExistingAccessKeyId(String accessKeyId) {
+        char last = accessKeyId.charAt(accessKeyId.length() - 1);
+        char other;
+        if (Character.isDigit(last)) {
+            other = (char) ('0' + (last - '0' + 1) % 10);
+        } else if (Character.isUpperCase(last)) {
+            other = (char) ('A' + (last - 'A' + 1) % 26);
+        } else if (Character.isLowerCase(last)) {
+            other = (char) ('a' + (last - 'a' + 1) % 26);
+        } else {
+            other = 'X';
+        }
+        return accessKeyId.substring(0, accessKeyId.length() - 1) + other;
+    }
+    @AfterEach
+    public void closeClients() {
+        for (StorageClient client : Arrays.asList(clientWithRegion1, clientWithRegion2, clientWithNoRegionSpecified,
+                clientWithInvalidKeyId, clientWithInvalidSecret, clientWithNoCredentials)) {
+            client.close();
+        }
     }
     @AfterAll
-    public static void tearDown() throws UnsupportedEncodingException {
+    public static void tearDown() {
         // Delete all versions of files that we uploaded to each prefix during each test.
-        try {
+        try (StorageClient client = StorageClientFactory.create(credentials, EnvConstants.REGION_1)) {
+            if (pageListingFixture != null) {
+                pageListingFixture.close();
+                pageListingClient.close();
+            }
             for (TestUtils.OPERATIONS op : TestUtils.OPERATIONS.values()) {
                 updatePrefixForTestCase(op);
-                // cleanup all versions
-                List<DeleteRemoteObjectSpec> toDeleteList = new ArrayList<>();
-                try {
-                    for (S3VersionSummary v : clientWithRegion1.listVersions(EnvConstants.BUCKET_AT_REGION_1, prefix, true /* useEncodeUrl*/, null /* maxKey */)) {
-                        toDeleteList.add(new DeleteRemoteObjectSpec(v.getKey(), v.getVersionId()));
-                        if (toDeleteList.size() == 1000) {
-                            clientWithRegion1.deleteObjects(EnvConstants.BUCKET_AT_REGION_1, toDeleteList);
-                            toDeleteList.clear();
-                        }
-                    }
-                    clientWithRegion1.deleteObjects(EnvConstants.BUCKET_AT_REGION_1, toDeleteList);
-                } catch (Exception e) {
-                    // in case if listVersions is not supported
-                    clientWithRegion1.deleteObject(EnvConstants.BUCKET_AT_REGION_1, prefix);
-                }
+                deleteAllUnder(client, prefix);
+                // Destination of the copy object test.
+                deleteAllUnder(client, "dst1_" + prefix);
             }
         } catch (Exception e) {
             System.out.println("S3Compat API Test Cleanup fail. " + e);
             e.printStackTrace();
         }
-
+    }
+    /** Delete all the objects, including all versions if the service supports listing versions, under a prefix. */
+    private static void deleteAllUnder(StorageClient client, String prefixToDelete) {
+        List<DeleteRemoteObjectSpec> toDeleteList = new ArrayList<>();
+        try {
+            for (VersionSummary v : client.listVersions(EnvConstants.BUCKET_AT_REGION_1, prefixToDelete, true /* useEncodeUrl*/, null /* maxKey */)) {
+                toDeleteList.add(new DeleteRemoteObjectSpec(v.getKey(), v.getVersionId()));
+            }
+        } catch (Exception e) {
+            // in case listVersions is not supported, delete the current objects.
+            toDeleteList.clear();
+            for (ObjectSummary o : client.listObjectsV2(EnvConstants.BUCKET_AT_REGION_1, prefixToDelete, null /* maxKeys */)) {
+                toDeleteList.add(new DeleteRemoteObjectSpec(o.getKey()));
+            }
+        }
+        for (int from = 0; from < toDeleteList.size(); from += 1000) {
+            client.deleteObjects(EnvConstants.BUCKET_AT_REGION_1, toDeleteList.subList(from, Math.min(from + 1000, toDeleteList.size())));
+        }
+    }
+    /** The negative tests on a bucket that exists but is not accessible need one, see NOT_ACCESSIBLE_BUCKET. */
+    private static boolean hasNotAccessibleBucket() {
+        if (EnvConstants.BUCKET_EXISTS_BUT_NOT_ACCESSIBLE.isEmpty()) {
+            System.out.println("WARNING: NOT_ACCESSIBLE_BUCKET is not provided, skipping the checks on a bucket that is not accessible.");
+            return false;
+        }
+        return true;
     }
     @Test
     void getBucketLocation() throws Exception {
         updatePrefixForTestCase(TestUtils.OPERATIONS.GET_BUCKET_LOCATION);
         // positive tests:
-        if (!clientWithRegion1.getBucketLocation(EnvConstants.BUCKET_AT_REGION_1).equals(EnvConstants.REGION_1)) {
-            // If getting bucket region through metadata request fails, see
-            // Troubleshooting section in Readme.md.
-            Assertions.assertEquals(EnvConstants.REGION_1, clientWithRegion1.getBucketRegionThroughMetadata(EnvConstants.BUCKET_AT_REGION_1));
-        }
-        if (!clientWithNoRegionSpecified.getBucketLocation(EnvConstants.BUCKET_AT_REGION_1).equals(EnvConstants.REGION_1)) {
-            Assertions.assertEquals(EnvConstants.REGION_1, clientWithRegion2.getBucketRegionThroughMetadata(EnvConstants.BUCKET_AT_REGION_1));
-        }
-        if (!clientWithRegion2.getBucketLocation(EnvConstants.BUCKET_AT_REGION_1).equals(EnvConstants.REGION_1)) {
-            Assertions.assertEquals(EnvConstants.REGION_1, clientWithNoRegionSpecified.getBucketRegionThroughMetadata(EnvConstants.BUCKET_AT_REGION_1));
+        if (EnvConstants.REGION_1_SPECIFIED) {
+            if (!clientWithRegion1.getBucketLocation(EnvConstants.BUCKET_AT_REGION_1).equals(EnvConstants.REGION_1)) {
+                // If getting bucket region through metadata request fails, see
+                // Troubleshooting section in Readme.md.
+                Assertions.assertEquals(EnvConstants.REGION_1, clientWithRegion1.getBucketRegionThroughMetadata(EnvConstants.BUCKET_AT_REGION_1));
+            }
+            if (!clientWithNoRegionSpecified.getBucketLocation(EnvConstants.BUCKET_AT_REGION_1).equals(EnvConstants.REGION_1)) {
+                Assertions.assertEquals(EnvConstants.REGION_1, clientWithRegion2.getBucketRegionThroughMetadata(EnvConstants.BUCKET_AT_REGION_1));
+            }
+            if (!clientWithRegion2.getBucketLocation(EnvConstants.BUCKET_AT_REGION_1).equals(EnvConstants.REGION_1)) {
+                Assertions.assertEquals(EnvConstants.REGION_1, clientWithNoRegionSpecified.getBucketRegionThroughMetadata(EnvConstants.BUCKET_AT_REGION_1));
+            }
+        } else {
+            // REGION_1 is unknown: there is no expected region to compare to, the clients signed with the default
+            // region for the endpoint. The service must report the region of the bucket, and that region must
+            // be usable to sign requests.
+            String reportedRegion = clientWithRegion1.getBucketLocation(EnvConstants.BUCKET_AT_REGION_1);
+            if (reportedRegion == null || reportedRegion.isEmpty()) {
+                reportedRegion = clientWithRegion1.getBucketRegionThroughMetadata(EnvConstants.BUCKET_AT_REGION_1);
+            }
+            Assertions.assertTrue(reportedRegion != null && !reportedRegion.isEmpty(),
+                    "The service reported no region for the bucket, neither through getBucketLocation nor through x-amz-bucket-region");
+            try (StorageClient clientWithReportedRegion = StorageClientFactory.create(credentials, reportedRegion)) {
+                Assertions.assertNotNull(clientWithReportedRegion.getBucketRegionThroughMetadata(EnvConstants.BUCKET_AT_REGION_1),
+                        "Requests signed with the region reported by the service, " + reportedRegion + ", are not accepted");
+            }
         }
         // Negative test: bucket does not exist
         TestUtils.functionCallThrowsException(() -> clientWithNoRegionSpecified.getBucketLocation(EnvConstants.NOT_EXISTING_BUCKET),
@@ -117,10 +175,12 @@ class S3CompatApiTest {
                 "AccessDenied" /* expectedErrorCode */,
                 "Access Denied");
         // Negative test: get bucket location for an existing but not accessible bucket name.
-        TestUtils.functionCallThrowsException(() -> clientWithRegion1.getBucketLocation(EnvConstants.BUCKET_EXISTS_BUT_NOT_ACCESSIBLE),
-                403 /* expectedStatusCode */,
-                "AccessDenied" /* expectedErrorCode */,
-                "Access Denied");
+        if (hasNotAccessibleBucket()) {
+            TestUtils.functionCallThrowsException(() -> clientWithRegion1.getBucketLocation(EnvConstants.BUCKET_EXISTS_BUT_NOT_ACCESSIBLE),
+                    403 /* expectedStatusCode */,
+                    "AccessDenied" /* expectedErrorCode */,
+                    "Access Denied");
+        }
         // Negative test: invalid bucket name.
         TestUtils.functionCallThrowsException(() -> clientWithRegion1.getBucketLocation("invalid bucket name"),
                 400 /* expectedStatusCode */,
@@ -134,8 +194,6 @@ class S3CompatApiTest {
         clientWithRegion1.putObject(EnvConstants.BUCKET_AT_REGION_1, prefix, EnvConstants.LOCAL_FILE_PATH_1);
         // Positive test: put a file with user metadata
         testPutObjectWithUserMetadata();
-        // Positive test: put a file with up to size of 5GB
-        testPutLargeObjectUpTo5GB();
         // Negative test: put object on a non-existing bucket
         TestUtils.functionCallThrowsException(() -> clientWithRegion2.putObject(EnvConstants.NOT_EXISTING_BUCKET, prefix, EnvConstants.LOCAL_FILE_PATH_1),
                 404 /* expectedStatusCode */,
@@ -152,10 +210,12 @@ class S3CompatApiTest {
                 "SignatureDoesNotMatch" /* expectedErrorCode */,
                 "The request signature we calculated does not match the signature you provided. Check your key and signing method." /* expectedErrorMsg */);
         // Negative test: put object to an existing but not accessible bucket.
-        TestUtils.functionCallThrowsException(() -> clientWithRegion1.putObject(EnvConstants.BUCKET_EXISTS_BUT_NOT_ACCESSIBLE, prefix, EnvConstants.LOCAL_FILE_PATH_1),
-                403 /* expectedStatusCode */,
-                "AccessDenied" /* expectedErrorCode */,
-                "Access Denied");
+        if (hasNotAccessibleBucket()) {
+            TestUtils.functionCallThrowsException(() -> clientWithRegion1.putObject(EnvConstants.BUCKET_EXISTS_BUT_NOT_ACCESSIBLE, prefix, EnvConstants.LOCAL_FILE_PATH_1),
+                    403 /* expectedStatusCode */,
+                    "AccessDenied" /* expectedErrorCode */,
+                    "Access Denied");
+        }
     }
     private void testPutObjectWithUserMetadata() throws IOException {
         updatePrefixForTestCase(TestUtils.OPERATIONS.PUT_OBJECT);
@@ -170,28 +230,37 @@ class S3CompatApiTest {
                 file.length() /* contentLength */,
                 null /* clientTimeoutInMs */,
                 addiontalMetadata);
-        PutObjectResult res = clientWithRegion1.putObject(writeObjectSpec);
+        PutResult res = clientWithRegion1.putObject(writeObjectSpec);
         // verify tha the object is successfully put
         RemoteObjectMetadata metadata = clientWithRegion1.getObjectMetadata(EnvConstants.BUCKET_AT_REGION_1, filePath, res.getVersionId());
         Assertions.assertNotNull(metadata.getObjectUserMetadata());
         Assertions.assertEquals(addiontalMetadata.get("user"), metadata.getObjectUserMetadata().get("user"));
         Assertions.assertEquals(file.length(), metadata.getObjectContentLength());
     }
-    private void testPutLargeObjectUpTo5GB() throws Exception {
+    /**
+     * Put a file with the size of 5GB, the maximum size of a single put request. It takes a while, to skip it
+     * exclude the "large-object" tag: -Ds3compat.excludedGroups=large-object
+     */
+    @Test
+    @Tag("large-object")
+    void putObjectUpTo5GB() throws Exception {
         updatePrefixForTestCase(TestUtils.OPERATIONS.PUT_OBJECT);
         long size_5GB = 5368709120L;
         File file = new File(EnvConstants.LARGE_FILE_NAME);
-        file.createNewFile();
-        RandomAccessFile raf = new RandomAccessFile(file, "rw");
-        raf.setLength(size_5GB);
-        raf.close();
-        String filePath = prefix + "/" + EnvConstants.LARGE_FILE_NAME;
-        // Put the object, should success without error.
-        clientWithRegion1.putObject(EnvConstants.BUCKET_AT_REGION_1, filePath, EnvConstants.LARGE_FILE_NAME);
-        // Verify that the object is successfully put
-        RemoteObjectMetadata metadata = getObjectMetadata(clientWithRegion1, EnvConstants.BUCKET_AT_REGION_1, filePath);
-        Assertions.assertEquals(size_5GB, metadata.getObjectContentLength());
-        file.delete();
+        try {
+            file.createNewFile();
+            try (RandomAccessFile raf = new RandomAccessFile(file, "rw")) {
+                raf.setLength(size_5GB);
+            }
+            String filePath = prefix + "/" + EnvConstants.LARGE_FILE_NAME;
+            // Put the object, should success without error.
+            clientWithRegion1.putObject(EnvConstants.BUCKET_AT_REGION_1, filePath, EnvConstants.LARGE_FILE_NAME);
+            // Verify that the object is successfully put
+            RemoteObjectMetadata metadata = getObjectMetadata(clientWithRegion1, EnvConstants.BUCKET_AT_REGION_1, filePath);
+            Assertions.assertEquals(size_5GB, metadata.getObjectContentLength());
+        } finally {
+            file.delete();
+        }
     }
     @Test
     void getObject() throws Exception {
@@ -223,16 +292,18 @@ class S3CompatApiTest {
                 "AccessDenied" /* expectedErrorCode */,
                 "Access Denied");
         // Negative test: get a file at an existing but not accessible bucket.
-        TestUtils.functionCallThrowsException(() -> clientWithRegion1.getObject(EnvConstants.BUCKET_EXISTS_BUT_NOT_ACCESSIBLE, filePath),
-                403 /* expectedStatusCode */,
-                "AccessDenied" /* expectedErrorCode */,
-                "Access Denied");
+        if (hasNotAccessibleBucket()) {
+            TestUtils.functionCallThrowsException(() -> clientWithRegion1.getObject(EnvConstants.BUCKET_EXISTS_BUT_NOT_ACCESSIBLE, filePath),
+                    403 /* expectedStatusCode */,
+                    "AccessDenied" /* expectedErrorCode */,
+                    "Access Denied");
+        }
     }
     @Test
     void getObjectMetadata() throws Exception {
         updatePrefixForTestCase(TestUtils.OPERATIONS.GET_OBJECT_METADATA);
         // Put an object to remote location for testing
-        PutObjectResult putObjectResult1 = uploadAnObjectToTestingLocation(clientWithRegion1, EnvConstants.BUCKET_AT_REGION_1, EnvConstants.LOCAL_FILE_PATH_1);
+        PutResult putObjectResult1 = uploadAnObjectToTestingLocation(clientWithRegion1, EnvConstants.BUCKET_AT_REGION_1, EnvConstants.LOCAL_FILE_PATH_1);
         File file = new File(EnvConstants.LOCAL_FILE_PATH_1);
         String filePath = prefix + "/" + EnvConstants.LOCAL_FILE_PATH_1;
         // Test getObjectMetadata without provide a version id
@@ -245,7 +316,7 @@ class S3CompatApiTest {
         Assertions.assertEquals(putObjectResult1.getVersionId(), mt2.getObjectVersionId());
         TimeUnit.MILLISECONDS.sleep(1000);
         // Put the file to the remote location to overwrite
-        PutObjectResult putObjectResult2 = uploadAnObjectToTestingLocation(clientWithRegion1, EnvConstants.BUCKET_AT_REGION_1, EnvConstants.LOCAL_FILE_PATH_1);
+        PutResult putObjectResult2 = uploadAnObjectToTestingLocation(clientWithRegion1, EnvConstants.BUCKET_AT_REGION_1, EnvConstants.LOCAL_FILE_PATH_1);
         RemoteObjectMetadata mt3 = getObjectMetadata(clientWithRegion1, EnvConstants.BUCKET_AT_REGION_1, filePath);
         // Etag the same
         Assertions.assertEquals(mt3.getObjectETag(), mt2.getObjectETag());
@@ -253,7 +324,8 @@ class S3CompatApiTest {
         // Negative test: get metadata for a non-existing file
         TestUtils.functionCallThrowsException(() -> getObjectMetadata(clientWithRegion1, EnvConstants.BUCKET_AT_REGION_1, "not-existing" + filePath),
                 404 /* expectedStatusCode */,
-                "404 Not Found" /* expectedErrorCode */,
+                // A HEAD response has no body, the error code is made up by the SDK: "404 Not Found" in v1, "NotFound" in v2.
+                "404 Not Found|NotFound|NoSuchKey" /* expectedErrorCode */,
                 "Not Found" /* expectedRegionFromExceptionMsg */);
     }
     private RemoteObjectMetadata getObjectMetadata(StorageClient client, String bucketName, String key) {
@@ -271,25 +343,29 @@ class S3CompatApiTest {
         testPageListing();
     }
     void testPageListing() {
+        if (pageListingFixture == null) {
+            pageListingClient = StorageClientFactory.create(credentials, EnvConstants.REGION_1);
+            pageListingFixture = PageListingFixture.prepare(pageListingClient);
+        }
         // page listing, should have more than 1000 files on the location to trigger default page listing
-        if (EnvConstants.PAGE_LISTING_TOTAL_SIZE <= 1000) {
+        if (pageListingFixture.getTotalSize() <= 1000) {
             Assertions.fail("Expect to list over 1000 files.");
         }
-        Assertions.assertEquals(EnvConstants.PAGE_LISTING_TOTAL_SIZE, clientWithRegion1.listObjectsV2(EnvConstants.BUCKET_AT_REGION_1, EnvConstants.PREFIX_FOR_PAGE_LISTING_AT_REG_1, null /* maxKeys */).size());
+        Assertions.assertEquals(pageListingFixture.getTotalSize(), clientWithRegion1.listObjectsV2(EnvConstants.BUCKET_AT_REGION_1, pageListingFixture.getPrefix(), null /* maxKeys */).size());
         // Test list with max keys specified
         int maxKeys = 300;
-        Assertions.assertEquals(EnvConstants.PAGE_LISTING_TOTAL_SIZE, clientWithRegion1.listObjectsV2(EnvConstants.BUCKET_AT_REGION_1, EnvConstants.PREFIX_FOR_PAGE_LISTING_AT_REG_1, maxKeys).size());
+        Assertions.assertEquals(pageListingFixture.getTotalSize(), clientWithRegion1.listObjectsV2(EnvConstants.BUCKET_AT_REGION_1, pageListingFixture.getPrefix(), maxKeys).size());
     }
 
     void listVersions() throws IOException {
         updatePrefixForTestCase(TestUtils.OPERATIONS.LIST_VERSIONS);
         // Upload files to make sure listing as expected.
         uploadAnObjectToTestingLocation(clientWithRegion1, EnvConstants.BUCKET_AT_REGION_1, EnvConstants.LOCAL_FILE_PATH_1);
-        List<S3VersionSummary> summaries1 =  clientWithRegion1.listVersions(EnvConstants.BUCKET_AT_REGION_1, prefix + '/' + EnvConstants.LOCAL_FILE_PATH_1, true /* useUrlEncoding */, /* maxKey */ null);
-        List<S3VersionSummary> summaries2 = clientWithRegion1.listVersions(EnvConstants.BUCKET_AT_REGION_1, prefix + '/' + EnvConstants.LOCAL_FILE_PATH_1, false /* useUrlEncoding */, /* maxKey */ null);
+        List<VersionSummary> summaries1 =  clientWithRegion1.listVersions(EnvConstants.BUCKET_AT_REGION_1, prefix + '/' + EnvConstants.LOCAL_FILE_PATH_1, true /* useUrlEncoding */, /* maxKey */ null);
+        List<VersionSummary> summaries2 = clientWithRegion1.listVersions(EnvConstants.BUCKET_AT_REGION_1, prefix + '/' + EnvConstants.LOCAL_FILE_PATH_1, false /* useUrlEncoding */, /* maxKey */ null);
         for (int i = 0; i < summaries1.size(); i++) {
-            S3VersionSummary v1 = summaries1.get(i);
-            S3VersionSummary v2 = summaries2.get(i);
+            VersionSummary v1 = summaries1.get(i);
+            VersionSummary v2 = summaries2.get(i);
             Assertions.assertEquals(v1.getKey(), v2.getKey());
             Assertions.assertEquals(v1.getVersionId(), v2.getVersionId());
             Assertions.assertEquals(v1.getETag(), v2.getETag());
@@ -315,13 +391,13 @@ class S3CompatApiTest {
             clientWithRegion1.putObject(writeObjectSpec);
         }
         // set max result of list request to 2
-        List<S3VersionSummary> summaries =  clientWithRegion1.listVersions(EnvConstants.BUCKET_AT_REGION_1, filePath, true /* useUrlEncoding */, /* maxKey */ 2);
-        List<S3VersionSummary> summaries2 =  clientWithRegion1.listVersions(EnvConstants.BUCKET_AT_REGION_1, filePath, false /* useUrlEncoding */, /* maxKey */ 2);
+        List<VersionSummary> summaries =  clientWithRegion1.listVersions(EnvConstants.BUCKET_AT_REGION_1, filePath, true /* useUrlEncoding */, /* maxKey */ 2);
+        List<VersionSummary> summaries2 =  clientWithRegion1.listVersions(EnvConstants.BUCKET_AT_REGION_1, filePath, false /* useUrlEncoding */, /* maxKey */ 2);
         Assertions.assertEquals(numVersions, summaries.size());
         Assertions.assertEquals(numVersions, summaries2.size());
         for (int i = 0; i < numVersions; i++) {
-            S3VersionSummary v1 = summaries.get(i);
-            S3VersionSummary v2 = summaries2.get(i);
+            VersionSummary v1 = summaries.get(i);
+            VersionSummary v2 = summaries2.get(i);
             Assertions.assertEquals(v1.getKey(), v2.getKey());
             Assertions.assertEquals(v1.getVersionId(), v2.getVersionId());
             Assertions.assertEquals(v1.getETag(), v2.getETag());
@@ -426,7 +502,7 @@ class S3CompatApiTest {
     /**
      * Upload a file to a remote location with prefix {@value prefix} under a bucket, the prefix is updated for each test.
      */
-    private PutObjectResult uploadAnObjectToTestingLocation(StorageClient client, String bucket, String fileName) {
+    private PutResult uploadAnObjectToTestingLocation(StorageClient client, String bucket, String fileName) {
         return client.putObject(bucket, prefix + '/' + fileName, fileName);
     }
 }

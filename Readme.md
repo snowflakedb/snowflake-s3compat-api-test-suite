@@ -4,23 +4,64 @@ This test suite tests necessary s3compat APIs and measure simple performance sta
 
 Prerequisites
 =============
-This test suite requires Java 1.8 or higher, and is built using Maven.
+This test suite requires Java 11 or higher, and is built using Maven (3.6 or higher). No other setup is needed: the default build only uses Maven Central.
 
-Installation
-============
-Build from Source Code 
-----------------------
-1. Checkout source code from Github by running:
+Quick start
+===========
 ```bash
 git clone git@github.com:snowflakedb/snowflake-s3compat-api-test-suite.git
+cd snowflake-s3compat-api-test-suite
+
+export END_POINT=<your s3 compatible endpoint, eg: s3.example.com>
+export BUCKET_NAME_1=<a bucket to test with>
+export S3COMPAT_ACCESS_KEY=<access key>
+export S3COMPAT_SECRET_KEY=<secret key>
+# Optional, see "Variables needed for running tests" below.
+# export REGION_1=<region of the bucket>
+
+./run-tests.sh
+```
+That builds the suite and runs every test with the AWS SDK for Java v2. `./run-tests.sh --help` lists the options.
+
+AWS SDK version: v2 (default) or v1
+===================================
+The suite can use either the AWS SDK for Java v2 (default) or v1 to talk to your service. Snowflake uses SDK v2, so
+this is the one to validate against. Use v1 to compare, or to check a service that you know works with SDK v1.
+
+| How to select | SDK v2 (default) | SDK v1 |
+|---|---|---|
+| Script option | `./run-tests.sh` or `./run-tests.sh --sdk v2` | `./run-tests.sh --sdk v1` |
+| Environment variable | `export S3COMPAT_SDK_VERSION=v2` | `export S3COMPAT_SDK_VERSION=v1` |
+| Maven system property | `mvn test -DS3COMPAT_SDK_VERSION=v2` | `mvn test -DS3COMPAT_SDK_VERSION=v1` |
+
+The environment variable takes precedence over the system property. The same setting applies to the performance stats.
+
+How the clients are configured:
+
+| | SDK v2 | SDK v1 |
+|---|---|---|
+| Endpoint | `END_POINT`, https unless a scheme is given | same |
+| Addressing | Virtual host style, path style with `PATH_STYLE_ACCESS=true` | same |
+| Signing | SigV4 | SigV4 |
+| Region | `REGION_1`. If blank or unknown (for example `unknown`), `auto` for Cloudflare R2 endpoints (`*.r2.cloudflarestorage.com`) and `us-west-2` otherwise | same |
+| Credentials | Static credentials; anonymous requests when none are given | same |
+| Checksums | The v2 default, a CRC checksum on every request (in a chunked body when uploading), is turned off: checksums are only calculated and validated when the API requires it. Many S3 compatible services reject the default. `DeleteObjects` requests carry a `Content-MD5` header. | n/a |
+| Uploads | Single `PutObject` request with a known content length (up to 5GB), no multipart upload | same |
+| Timeouts, retries | 300s socket timeout, 10s connect timeout, 5 attempts per request | 300s socket timeout, up to 5 retries |
+
+This is how Snowflake configures its own AWS SDK v2 client for S3 compatible locations.
+
+Build from Source Code
+----------------------
+`./run-tests.sh` and `./run-perf.sh` build what they need. To build only:
+```bash
+mvn clean install -DskipTests
 ```
 
-2. Build the test suite
-
-   The dependency spf4j-ui used in this repo has a fork build, GitHub Package requires authorized access for it. See [GitHub Maven registry](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-apache-maven-registry).
-
-   Add below block to your ~/.m2/settings.xml file, A scoped "read:packages" token is sufficient.
-
+Optional: the spf4j UI used to plot the performance stats (see "Visualize the performance stats") is not part of the default build because
+its dependency spf4j-ui is only available from GitHub Packages, which requires authentication.
+See [GitHub Maven registry](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-apache-maven-registry).
+Add the block below to your ~/.m2/settings.xml file (a scoped "read:packages" token is sufficient), then build with the `perf-ui` profile:
 ```
 <server>
   <id>github</id>
@@ -28,24 +69,25 @@ git clone git@github.com:snowflakedb/snowflake-s3compat-api-test-suite.git
   <password>your github access token</password>
 </server>
 ```
-   Build the test suite by running:
 ```bash
-cd snowflake-s3compat-api-test-suite && mvn clean install -DskipTests
+mvn -Pperf-ui clean install -DskipTests
 ```
 
 Variables needed for running tests
 =================================
 ```
          [variables]                    [description]
-       BUCKET_NAME_1              The bucket name for testing, locate at REGION_1, expect versioning enabled.
-       REGION_1                   Region for the above bucket, like us-east-1.
-       REGION_2                   Region that is different than REGION_1, like us-west-2.
-       S3COMPAT_ACCESS_KEY        Access key to used to acess to the above bucket.
-       S3COMPAT_SECRET_KEY        Secret key to used to access to the above bucket.
-       END_POINT                  End point that can route operations to the provided bucket.
-       NOT_ACCESSIBLE_BUCKET      A bucket that is not accessible by the provided keys, at REGION_1.
-       PREFIX_FOR_PAGE_LISTING    The prefix for testing listing large num of objects, at BUCKET_NAME_1, it needs to have over 1000 objects. 
-       PAGE_LISTING_TOTAL_SIZE    The total size of objects on the above prefix: PREFIX_FOR_PAGE_LISTING.
+       END_POINT                  (required) End point that can route operations to the provided bucket.
+       BUCKET_NAME_1              (required) The bucket name for testing, locate at REGION_1. Bucket versioning is optional.
+       S3COMPAT_ACCESS_KEY        (required) Access key to used to acess to the above bucket.
+       S3COMPAT_SECRET_KEY        (required) Secret key to used to access to the above bucket.
+       REGION_1                   Region for the above bucket, like us-east-1. If not provided, or unknown, it is derived from END_POINT: "auto" for Cloudflare R2, "us-west-2" otherwise.
+       REGION_2                   Region that is different than REGION_1, like us-west-2. Default: us-east-1 (us-west-2 if REGION_1 is us-east-1).
+       NOT_ACCESSIBLE_BUCKET      A bucket that is not accessible by the provided keys, at REGION_1. The tests on such a bucket are skipped if it is not provided.
+       PREFIX_FOR_PAGE_LISTING    The prefix for testing listing large num of objects, at BUCKET_NAME_1, it needs to have over 1000 objects. If not provided, the tests create the objects under a new prefix and remove them at the end.
+       PAGE_LISTING_TOTAL_SIZE    The total size of objects on the above prefix: PREFIX_FOR_PAGE_LISTING. Required when PREFIX_FOR_PAGE_LISTING is provided.
+       S3COMPAT_SDK_VERSION       AWS SDK to test with, v2 (default) or v1.
+       PATH_STYLE_ACCESS          true to use path style instead of virtual host style access. Default: false.
 ```
 example to set environment variables:
 ```bash
@@ -53,52 +95,60 @@ export REGION_1=<region_1_for_bucket_1>
 
 ```
 
-The test suite accept environment variables or CLI arguments.
+The test suite accept environment variables or Java system properties (-D...), the environment variable wins.
 
 Usage
 =====
-navigate to target folder
-```bash
-cd s3compatapi
-``` 
 
 Test APIs
 -------------------
-Test a specific API, eg: test getBucketLocation
+Run all the tests using already setup environment variables
 ```bash
-mvn test -Dtest=S3CompatApiTest#getBucketLocation
+./run-tests.sh
 ```
-Test all APIs using already setup environment variables
+Note that running all tests may take more than 2 min as one putObject test is uploading a file of 5GB.
+Skip it with
 ```bash
-mvn test -Dtest=S3CompatApiTest
+./run-tests.sh --skip-large
 ```
-Note that run all tests may take more than 2 min as one putObject test is testing uploading file upto 5GB.
+(the test is tagged `large-object`; with Maven, `-Ds3compat.excludedGroups=large-object`).
+
+Test a specific API, eg: test getObject, with SDK v1
+```bash
+./run-tests.sh --sdk v1 --test getObject
+```
+The same with Maven, from the root of the repo:
+```bash
+mvn -pl s3compatapi test -Dtest=S3CompatApiTest#getBucketLocation
+mvn -pl s3compatapi test -Dtest=S3CompatApiTest -DS3COMPAT_SDK_VERSION=v1
+```
 
 Test using CLI variables (if environment variables not set setup yet)
 ```bash
-mvn test -Dtest=S3CompatApiTest -DREGION_1=us-east-1 -DREGION_2=us-west-2 -D...
-mvn test -Dtest=S3CompatApiTest#getObject -DREGION_1=us-east-1 -DREGION_2=us-west-2 -D...
+mvn -pl s3compatapi test -Dtest=S3CompatApiTest -DREGION_1=us-east-1 -DREGION_2=us-west-2 -D...
+mvn -pl s3compatapi test -Dtest=S3CompatApiTest#getObject -DREGION_1=us-east-1 -DREGION_2=us-west-2 -D...
 ```
 
 Collect performance stats
 --------------------------
 Collect perf stats by default: all APIs run 20 times
 ```bash
-java -jar target/snowflake-s3compat-api-tests-1.0-SNAPSHOT.jar
+./run-perf.sh
 ```
 Collect perf stats by passing arguments: 
 
 -a: list of APIs separated by comma; -t: how times to run the APIs.
 ```bash
-java -jar target/snowflake-s3compat-api-tests-1.0-SNAPSHOT.jar -a getObject,putObject -t 10
+./run-perf.sh -a getObject,putObject -t 10
 ```
-Above command indicates to collect perf stats for 10 times of getObject and putObject.
+Above command indicates to collect perf stats for 10 times of getObject and putObject. Add `--sdk v1` to use the SDK v1.
+(`./run-perf.sh` builds the jar and runs `java -jar s3compatapi/target/snowflake-s3compat-api-tests-1.0-SNAPSHOT.jar` from the `s3compatapi` folder.)
 
 Visualize the performance stats
 -------------------------------
-(use below ui to open the generated .tsdb2 file)
+(use below ui to open the generated .tsdb2 file; it needs the `perf-ui` build described above)
 ```bash
-java -jar ../spf4jui/target/dependency-jars/spf4j-ui-8.9.5.jar
+java -jar spf4jui/target/dependency-jars/spf4j-ui-8.9.5.jar
 ```
 Open the .tsdb2 file, choose one of the API data generated, click Plot to see the charts.
 
