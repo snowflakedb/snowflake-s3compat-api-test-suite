@@ -156,12 +156,35 @@ public class S3CompatStorageClientV2 extends AbstractStorageClient {
         return new S3CompatApiException(ex.statusCode(), errorCode, ex.getMessage(), ex);
     }
 
+    /** The region the service reports for the bucket in the x-amz-bucket-region header of an error response. */
     private static @Nullable String bucketRegionHeader(S3Exception ex) {
         if (ex.awsErrorDetails() == null) {
             return null;
         }
         SdkHttpResponse response = ex.awsErrorDetails().sdkHttpResponse();
         return response == null ? null : response.firstMatchingHeader(BUCKET_REGION_HEADER_NAME).orElse(null);
+    }
+
+    /**
+     * The region of the bucket when a request signed with the wrong region is rejected. SDK v2 does not expose the
+     * Region element of the error body that SDK v1 reads, so the region comes from the error header, or else from the
+     * x-amz-bucket-region header of a HEAD bucket request (like Snowflake does to find the region of a bucket).
+     */
+    private @Nullable String bucketRegionHint(S3Exception ex, String bucketName) {
+        String header = bucketRegionHeader(ex);
+        if (header != null) {
+            return header;
+        }
+        if ("AuthorizationHeaderMalformed".equals(ex.awsErrorDetails() == null ? null : ex.awsErrorDetails().errorCode())
+                || "PermanentRedirect".equals(ex.awsErrorDetails() == null ? null : ex.awsErrorDetails().errorCode())) {
+            try {
+                return this.s3Client.headBucket(HeadBucketRequest.builder().bucket(bucketName).build())
+                        .sdkHttpResponse().firstMatchingHeader(BUCKET_REGION_HEADER_NAME).orElse(null);
+            } catch (S3Exception headEx) {
+                return bucketRegionHeader(headEx);
+            }
+        }
+        return null;
     }
 
     private static String stripQuotes(@Nullable String eTag) {
@@ -186,7 +209,7 @@ public class S3CompatStorageClientV2 extends AbstractStorageClient {
             }
             return location.toLowerCase(Locale.ROOT);
         } catch (S3Exception ex) {
-            String correctRegion = bucketRegionHeader(ex);
+            String correctRegion = bucketRegionHint(ex, bucketName);
             if (correctRegion != null) {
                 return correctRegion.toLowerCase(Locale.ROOT);
             }
@@ -202,7 +225,7 @@ public class S3CompatStorageClientV2 extends AbstractStorageClient {
             String region = response.sdkHttpResponse().firstMatchingHeader(BUCKET_REGION_HEADER_NAME).orElse(null);
             return region == null ? null : region.toLowerCase(Locale.ROOT);
         } catch (S3Exception ex) {
-            String correctRegion = bucketRegionHeader(ex);
+            String correctRegion = bucketRegionHint(ex, bucketName);
             if (correctRegion != null) {
                 return correctRegion.toLowerCase(Locale.ROOT);
             }
@@ -333,6 +356,8 @@ public class S3CompatStorageClientV2 extends AbstractStorageClient {
                 do {
                     response = this.s3Client.listObjectVersions(request.build());
                     response.versions().forEach(v -> versions.add(new VersionSummary(v.key(), v.versionId(), stripQuotes(v.eTag()), v.size() == null ? 0 : v.size())));
+                    // Like SDK v1, delete markers are part of the result: they have versions too, and must be deleted to empty a prefix.
+                    response.deleteMarkers().forEach(m -> versions.add(new VersionSummary(m.key(), m.versionId(), null, 0)));
                     request.keyMarker(response.nextKeyMarker()).versionIdMarker(response.nextVersionIdMarker());
                 } while (Boolean.TRUE.equals(response.isTruncated()));
                 return versions;

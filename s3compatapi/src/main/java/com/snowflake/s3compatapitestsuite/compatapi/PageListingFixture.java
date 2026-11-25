@@ -94,15 +94,21 @@ public final class PageListingFixture implements AutoCloseable {
             return;
         }
         try {
+            // Remove all versions (and delete markers) if the service supports listing them, so that nothing is left behind.
             List<DeleteRemoteObjectSpec> toDelete = new ArrayList<>();
-            for (ObjectSummary o : client.listObjectsV2(EnvConstants.BUCKET_AT_REGION_1, prefix, null)) {
-                toDelete.add(new DeleteRemoteObjectSpec(o.getKey()));
-                if (toDelete.size() == 1000) {
-                    client.deleteObjects(EnvConstants.BUCKET_AT_REGION_1, toDelete);
-                    toDelete.clear();
+            try {
+                for (VersionSummary v : client.listVersions(EnvConstants.BUCKET_AT_REGION_1, prefix, true, null)) {
+                    toDelete.add(new DeleteRemoteObjectSpec(v.getKey(), v.getVersionId()));
+                }
+            } catch (Exception e) {
+                toDelete.clear();
+                for (ObjectSummary o : client.listObjectsV2(EnvConstants.BUCKET_AT_REGION_1, prefix, null)) {
+                    toDelete.add(new DeleteRemoteObjectSpec(o.getKey()));
                 }
             }
-            client.deleteObjects(EnvConstants.BUCKET_AT_REGION_1, toDelete);
+            for (int from = 0; from < toDelete.size(); from += 1000) {
+                client.deleteObjects(EnvConstants.BUCKET_AT_REGION_1, toDelete.subList(from, Math.min(from + 1000, toDelete.size())));
+            }
         } catch (Exception e) {
             logger.warn("Failed to remove the page listing objects under {}: {}", prefix, e.toString());
         }

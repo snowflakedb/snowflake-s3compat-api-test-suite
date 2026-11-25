@@ -13,7 +13,7 @@ import java.util.regex.Pattern;
  *
  * <p>Mirrors how Snowflake picks the region for S3COMPAT locations: Cloudflare R2 endpoints use "auto"
  * and every other endpoint falls back to "us-west-2". Regional endpoints that carry their region in the host name,
- * like s3.us-east-2.example.com or s3-us-east-2.example.com, use that region (the AWS SDK v1 does the same).
+ * like s3.us-east-2.example.com or s3-us-east-2.example.com, use that region, and the global AWS endpoint s3.amazonaws.com uses us-east-1 (the AWS SDK v1 does the same).
  * A region is considered unknown when it is blank or
  * starts with "unknown" (for example "unknown_yet").
  */
@@ -45,6 +45,10 @@ public final class RegionResolver {
         String host = host(endpoint);
         if (host != null && host.endsWith(CLOUDFLARE_R2_DOMAIN_SUFFIX)) {
             return CLOUDFLARE_R2_DEFAULT_REGION;
+        }
+        if ("s3.amazonaws.com".equals(host)) {
+            // The global AWS endpoint, signed with us-east-1.
+            return "us-east-1";
         }
         if (host != null) {
             Matcher m = REGION_IN_HOST.matcher(host);
