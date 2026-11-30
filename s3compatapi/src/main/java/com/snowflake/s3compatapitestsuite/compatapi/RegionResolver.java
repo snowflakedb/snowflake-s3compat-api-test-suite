@@ -11,7 +11,7 @@ import java.util.regex.Pattern;
 /**
  * Picks the signing region for an S3-compatible endpoint when the region is not known.
  *
- * <p>Mirrors how Snowflake picks the region for S3COMPAT locations: Cloudflare R2 endpoints use "auto"
+ * <p>Cloudflare R2 endpoints use "auto"
  * and every other endpoint falls back to "us-west-2". Regional endpoints that carry their region in the host name,
  * like s3.us-east-2.example.com or s3-us-east-2.example.com, use that region, and the global AWS endpoint s3.amazonaws.com uses us-east-1 (the AWS SDK v1 does the same).
  * A region is considered unknown when it is blank or

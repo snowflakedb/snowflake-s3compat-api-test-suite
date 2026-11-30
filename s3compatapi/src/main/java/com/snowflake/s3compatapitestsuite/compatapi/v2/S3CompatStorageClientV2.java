@@ -72,10 +72,10 @@ import java.util.stream.Collectors;
 /**
  * S3Compat storage client on top of the AWS SDK for Java v2.
  *
- * <p>The client is configured like Snowflake configures its AWS SDK v2 client for S3COMPAT locations:
+ * <p>The client is configured as follows:
  * <ul>
  *   <li>the endpoint is overridden and virtual host style access is used unless path style is requested;</li>
- *   <li>the region is the configured one, or "auto" for Cloudflare R2 / "us-west-2" otherwise when unknown;</li>
+ *   <li>the region is the configured one, or picked by {@link com.snowflake.s3compatapitestsuite.compatapi.RegionResolver} when unknown;</li>
  *   <li>static credentials, or anonymous credentials when none are given;</li>
  *   <li>request checksums are only calculated, and response checksums only validated, when required
  *       (the v2 default of always sending a CRC checksum, in an aws-chunked body, is rejected by many
@@ -168,7 +168,7 @@ public class S3CompatStorageClientV2 extends AbstractStorageClient {
     /**
      * The region of the bucket when a request signed with the wrong region is rejected. SDK v2 does not expose the
      * Region element of the error body that SDK v1 reads, so the region comes from the error header, or else from the
-     * x-amz-bucket-region header of a HEAD bucket request (like Snowflake does to find the region of a bucket).
+     * x-amz-bucket-region header of a HEAD bucket request.
      */
     private @Nullable String bucketRegionHint(S3Exception ex, String bucketName) {
         String header = bucketRegionHeader(ex);

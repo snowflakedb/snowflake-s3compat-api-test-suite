@@ -19,7 +19,7 @@ import java.io.UncheckedIOException;
 /**
  * Adds Content-MD5 to S3 DeleteObjects requests so strict S3-compatible providers accept them. AWS SDK
  * v2.30+ replaced the legacy MD5 header with a CRC32 checksum, which many providers do not understand,
- * and the SDK does not allow requesting MD5 explicitly. Snowflake does the same for its S3COMPAT locations.
+ * and the SDK does not allow requesting MD5 explicitly.
  */
 public final class S3CompatDeleteObjectsContentMd5Interceptor implements ExecutionInterceptor {
 

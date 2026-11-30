@@ -25,8 +25,8 @@ That builds the suite and runs every test with the AWS SDK for Java v2. `./run-t
 
 AWS SDK version: v2 (default) or v1
 ===================================
-The suite can use either the AWS SDK for Java v2 (default) or v1 to talk to your service. Snowflake uses SDK v2, so
-this is the one to validate against. Use v1 to compare, or to check a service that you know works with SDK v1.
+The suite can use either the AWS SDK for Java v2 (default) or v1 to talk to your service. Use v1 to compare, or to
+check a service that you know works with SDK v1.
 
 | How to select | SDK v2 (default) | SDK v1 |
 |---|---|---|
@@ -48,8 +48,6 @@ How the clients are configured:
 | Checksums | The v2 default, a CRC checksum on every request (in a chunked body when uploading), is turned off: checksums are only calculated and validated when the API requires it. Many S3 compatible services reject the default. `DeleteObjects` requests carry a `Content-MD5` header. | n/a |
 | Uploads | Single `PutObject` request with a known content length (up to 5GB), no multipart upload | same |
 | Timeouts, retries | 300s socket timeout, 10s connect timeout, 5 attempts per request | 300s socket timeout, up to 5 retries |
-
-This is how Snowflake configures its own AWS SDK v2 client for S3 compatible locations.
 
 Build from Source Code
 ----------------------
