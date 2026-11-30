@@ -156,32 +156,49 @@ public class S3CompatStorageClientV2 extends AbstractStorageClient {
         return new S3CompatApiException(ex.statusCode(), errorCode, ex.getMessage(), ex);
     }
 
-    /** The region the service reports for the bucket in the x-amz-bucket-region header of an error response. */
-    private static @Nullable String bucketRegionHeader(S3Exception ex) {
-        if (ex.awsErrorDetails() == null) {
-            return null;
-        }
-        SdkHttpResponse response = ex.awsErrorDetails().sdkHttpResponse();
-        return response == null ? null : response.firstMatchingHeader(BUCKET_REGION_HEADER_NAME).orElse(null);
+    /** True when the service rejected the request because it was signed with, or sent to, the wrong region. */
+    private static boolean isWrongRegionError(S3Exception ex) {
+        String code = ex.awsErrorDetails() == null ? null : ex.awsErrorDetails().errorCode();
+        return "AuthorizationHeaderMalformed".equals(code) || "PermanentRedirect".equals(code)
+                || ex.statusCode() == 301 || ex.statusCode() == 307;
     }
 
     /**
-     * The region of the bucket when a request signed with the wrong region is rejected. SDK v2 does not expose the
-     * Region element of the error body that SDK v1 reads, so the region comes from the error header, or else from the
-     * x-amz-bucket-region header of a HEAD bucket request.
+     * The region of a bucket after a request to it was rejected for its region, SDK v2 does not expose the error body that
+     * SDK v1 reads it from. In this order: the bucket region of a HEAD bucket request (an empty region or "US" is
+     * us-east-1); if that request fails, its x-amz-bucket-region response header, or else the region of the endpoint
+     * in its Location response header; otherwise null.
      */
-    private @Nullable String bucketRegionHint(S3Exception ex, String bucketName) {
-        String header = bucketRegionHeader(ex);
-        if (header != null) {
-            return header;
+    private @Nullable String recoverBucketRegion(String bucketName) {
+        try {
+            String region = this.s3Client.headBucket(HeadBucketRequest.builder().bucket(bucketName).build()).bucketRegion();
+            if (region == null || region.isEmpty() || "US".equals(region)) {
+                return "us-east-1";
+            }
+            return region;
+        } catch (S3Exception headEx) {
+            return regionFromErrorHeaders(headEx);
         }
-        if ("AuthorizationHeaderMalformed".equals(ex.awsErrorDetails() == null ? null : ex.awsErrorDetails().errorCode())
-                || "PermanentRedirect".equals(ex.awsErrorDetails() == null ? null : ex.awsErrorDetails().errorCode())) {
-            try {
-                return this.s3Client.headBucket(HeadBucketRequest.builder().bucket(bucketName).build())
-                        .sdkHttpResponse().firstMatchingHeader(BUCKET_REGION_HEADER_NAME).orElse(null);
-            } catch (S3Exception headEx) {
-                return bucketRegionHeader(headEx);
+    }
+
+    /** The region in the x-amz-bucket-region header of an error response, or else in its Location (redirect) header. */
+    private static @Nullable String regionFromErrorHeaders(S3Exception ex) {
+        if (ex.awsErrorDetails() == null || ex.awsErrorDetails().sdkHttpResponse() == null) {
+            return null;
+        }
+        SdkHttpResponse response = ex.awsErrorDetails().sdkHttpResponse();
+        String region = response.firstMatchingHeader(BUCKET_REGION_HEADER_NAME).orElse(null);
+        if (region != null && !region.isEmpty()) {
+            return region;
+        }
+        String location = response.firstMatchingHeader("Location").orElse(null);
+        if (location != null) {
+            // The location is an endpoint like "bucket.s3-<region>.amazonaws.com" or "bucket.s3.<region>.amazonaws.com":
+            // the region is the third label from the end, and "s3" there means the default region.
+            String[] labels = location.split("\\.");
+            if (labels.length >= 3) {
+                String specifier = labels[labels.length - 3].toLowerCase(Locale.ROOT);
+                return "s3".equals(specifier) ? "us-east-1" : specifier;
             }
         }
         return null;
@@ -209,9 +226,11 @@ public class S3CompatStorageClientV2 extends AbstractStorageClient {
             }
             return location.toLowerCase(Locale.ROOT);
         } catch (S3Exception ex) {
-            String correctRegion = bucketRegionHint(ex, bucketName);
-            if (correctRegion != null) {
-                return correctRegion.toLowerCase(Locale.ROOT);
+            if (isWrongRegionError(ex)) {
+                String correctRegion = recoverBucketRegion(bucketName);
+                if (correctRegion != null) {
+                    return correctRegion.toLowerCase(Locale.ROOT);
+                }
             }
             throw toApiException(ex);
         }
@@ -225,7 +244,7 @@ public class S3CompatStorageClientV2 extends AbstractStorageClient {
             String region = response.sdkHttpResponse().firstMatchingHeader(BUCKET_REGION_HEADER_NAME).orElse(null);
             return region == null ? null : region.toLowerCase(Locale.ROOT);
         } catch (S3Exception ex) {
-            String correctRegion = bucketRegionHint(ex, bucketName);
+            String correctRegion = regionFromErrorHeaders(ex);
             if (correctRegion != null) {
                 return correctRegion.toLowerCase(Locale.ROOT);
             }
