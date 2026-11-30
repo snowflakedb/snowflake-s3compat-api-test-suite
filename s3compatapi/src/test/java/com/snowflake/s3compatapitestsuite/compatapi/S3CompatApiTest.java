@@ -126,31 +126,21 @@ class S3CompatApiTest {
         return true;
     }
     @Test
-    void getBucketLocation() throws Exception {
-        updatePrefixForTestCase(TestUtils.OPERATIONS.GET_BUCKET_LOCATION);
-        // positive tests:
+    void getBucketRegion() throws Exception {
+        updatePrefixForTestCase(TestUtils.OPERATIONS.GET_BUCKET_REGION);
+        // positive tests: the region is reported also to the clients signed with another region, see Troubleshooting
+        // section in Readme.md if they fail.
         if (EnvConstants.REGION_1_SPECIFIED) {
-            if (!clientWithRegion1.getBucketLocation(EnvConstants.BUCKET_AT_REGION_1).equals(EnvConstants.REGION_1)) {
-                // If getting bucket region through metadata request fails, see
-                // Troubleshooting section in Readme.md.
-                Assertions.assertEquals(EnvConstants.REGION_1, clientWithRegion1.getBucketRegionThroughMetadata(EnvConstants.BUCKET_AT_REGION_1));
-            }
-            if (!clientWithDefaultRegion.getBucketLocation(EnvConstants.BUCKET_AT_REGION_1).equals(EnvConstants.REGION_1)) {
-                Assertions.assertEquals(EnvConstants.REGION_1, clientWithRegion2.getBucketRegionThroughMetadata(EnvConstants.BUCKET_AT_REGION_1));
-            }
-            if (!clientWithRegion2.getBucketLocation(EnvConstants.BUCKET_AT_REGION_1).equals(EnvConstants.REGION_1)) {
-                Assertions.assertEquals(EnvConstants.REGION_1, clientWithDefaultRegion.getBucketRegionThroughMetadata(EnvConstants.BUCKET_AT_REGION_1));
-            }
+            Assertions.assertEquals(EnvConstants.REGION_1, clientWithRegion1.getBucketRegionThroughMetadata(EnvConstants.BUCKET_AT_REGION_1));
+            Assertions.assertEquals(EnvConstants.REGION_1, clientWithDefaultRegion.getBucketRegionThroughMetadata(EnvConstants.BUCKET_AT_REGION_1));
+            Assertions.assertEquals(EnvConstants.REGION_1, clientWithRegion2.getBucketRegionThroughMetadata(EnvConstants.BUCKET_AT_REGION_1));
         } else {
             // REGION_1 is unknown: there is no expected region to compare to, the clients signed with the default
             // region for the endpoint. The service must report the region of the bucket, and that region must
             // be usable to sign requests.
-            String reportedRegion = clientWithRegion1.getBucketLocation(EnvConstants.BUCKET_AT_REGION_1);
-            if (reportedRegion == null || reportedRegion.isEmpty()) {
-                reportedRegion = clientWithRegion1.getBucketRegionThroughMetadata(EnvConstants.BUCKET_AT_REGION_1);
-            }
+            String reportedRegion = clientWithRegion1.getBucketRegionThroughMetadata(EnvConstants.BUCKET_AT_REGION_1);
             Assertions.assertTrue(reportedRegion != null && !reportedRegion.isEmpty(),
-                    "The service reported no region for the bucket, neither through getBucketLocation nor through x-amz-bucket-region");
+                    "The service reported no region for the bucket through x-amz-bucket-region");
             try (StorageClient clientWithReportedRegion = new S3CompatStorageClient(credentials, reportedRegion)) {
                 Assertions.assertNotNull(clientWithReportedRegion.getBucketRegionThroughMetadata(EnvConstants.BUCKET_AT_REGION_1),
                         "Requests signed with the region reported by the service, " + reportedRegion + ", are not accepted");
@@ -158,34 +148,34 @@ class S3CompatApiTest {
         }
         // Negative test: bucket does not exist. The default region may not be the region of the service, then it
         // answers with a region error instead of NoSuchBucket: any 4xx is accepted.
-        TestUtils.functionCallThrowsAuthException(() -> clientWithDefaultRegion.getBucketLocation(EnvConstants.NOT_EXISTING_BUCKET),
+        TestUtils.functionCallThrowsAuthException(() -> clientWithDefaultRegion.getBucketRegionThroughMetadata(EnvConstants.NOT_EXISTING_BUCKET),
                 404 /* expectedStatusCode */,
                 "NoSuchBucket" /* expectedErrorCode */,
                 "The specified bucket does not exist" /* expectedErrorMsg */);
         // Negative test: invalid access key
-        TestUtils.functionCallThrowsAuthException(() -> clientWithInvalidKeyId.getBucketLocation(EnvConstants.BUCKET_AT_REGION_1),
+        TestUtils.functionCallThrowsAuthException(() -> clientWithInvalidKeyId.getBucketRegionThroughMetadata(EnvConstants.BUCKET_AT_REGION_1),
                 403 /* expectedStatusCode */,
                 "InvalidAccessKeyId" /* expectedErrorCode */,
                 "The AWS Access Key Id you provided does not exist in our records." /* expectedErrorMsg */);
         // Negative test: invalid secret key
-        TestUtils.functionCallThrowsAuthException(() -> clientWithInvalidSecret.getBucketLocation(EnvConstants.BUCKET_AT_REGION_1),
+        TestUtils.functionCallThrowsAuthException(() -> clientWithInvalidSecret.getBucketRegionThroughMetadata(EnvConstants.BUCKET_AT_REGION_1),
                 403 /* expectedStatusCode */,
                 "SignatureDoesNotMatch" /* expectedErrorCode */,
                 "The request signature we calculated does not match the signature you provided. Check your key and signing method." /* expectedErrorMsg */);
         // Negative test: no credentials provided, access denied.
-        TestUtils.functionCallThrowsAuthException(() -> clientWithNoCredentials.getBucketLocation(EnvConstants.BUCKET_AT_REGION_1),
+        TestUtils.functionCallThrowsAuthException(() -> clientWithNoCredentials.getBucketRegionThroughMetadata(EnvConstants.BUCKET_AT_REGION_1),
                 403 /* expectedStatusCode */,
                 "AccessDenied" /* expectedErrorCode */,
                 "Access Denied");
-        // Negative test: get bucket location for an existing but not accessible bucket name.
+        // Negative test: get bucket region for an existing but not accessible bucket name.
         if (hasNotAccessibleBucket()) {
-            TestUtils.functionCallThrowsAuthException(() -> clientWithRegion1.getBucketLocation(EnvConstants.BUCKET_EXISTS_BUT_NOT_ACCESSIBLE),
+            TestUtils.functionCallThrowsAuthException(() -> clientWithRegion1.getBucketRegionThroughMetadata(EnvConstants.BUCKET_EXISTS_BUT_NOT_ACCESSIBLE),
                     403 /* expectedStatusCode */,
                     "AccessDenied" /* expectedErrorCode */,
                     "Access Denied");
         }
         // Negative test: invalid bucket name.
-        TestUtils.functionCallThrowsException(() -> clientWithRegion1.getBucketLocation("invalid bucket name"),
+        TestUtils.functionCallThrowsException(() -> clientWithRegion1.getBucketRegionThroughMetadata("invalid bucket name"),
                 400 /* expectedStatusCode */,
                 "InvalidBucketName" /* expectedErrorCode */,
                 "The specified bucket is not valid.");

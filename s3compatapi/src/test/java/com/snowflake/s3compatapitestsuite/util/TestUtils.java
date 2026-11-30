@@ -24,8 +24,11 @@ public class TestUtils {
             cbt.invoke();
         } catch (S3CompatApiException ex) {
             Assertions.assertEquals(expectedStatusCode, ex.getStatusCode());
-            Assertions.assertTrue(Arrays.asList(expectedErrorCode.split("\\|")).contains(ex.getErrorCode()),
-                    "Expected error code " + expectedErrorCode + " but got " + ex.getErrorCode());
+            // A HEAD response has no body: the SDK may not provide an error code, then only the status is verified.
+            if (ex.getErrorCode() != null) {
+                Assertions.assertTrue(Arrays.asList(expectedErrorCode.split("\\|")).contains(ex.getErrorCode()),
+                        "Expected error code " + expectedErrorCode + " but got " + ex.getErrorCode());
+            }
             // error message does not need to exactly like aws response
             // Assertions.assertEquals(expectedMsg, ex.getErrorMessage());
             return;
@@ -62,10 +65,11 @@ public class TestUtils {
 
     /**
      * Check the status of a negative case answered by the service: exactly the expected status is fine, any
-     * other 4xx is accepted with a log line, anything else fails.
+     * other 4xx is accepted with a log line, anything else fails. The error code is only compared when the SDK
+     * provides one (a HEAD response has no body).
      */
     public static void assertClientErrorStatus(Integer expectedStatusCode, String expectedErrorCode, int actualStatusCode, String actualErrorCode) {
-        if (expectedStatusCode == actualStatusCode && (expectedErrorCode == null || Arrays.asList(expectedErrorCode.split("\\|")).contains(actualErrorCode))) {
+        if (expectedStatusCode == actualStatusCode && (expectedErrorCode == null || actualErrorCode == null || Arrays.asList(expectedErrorCode.split("\\|")).contains(actualErrorCode))) {
             return;
         }
         Assertions.assertTrue(actualStatusCode >= 400 && actualStatusCode < 500,
@@ -79,7 +83,7 @@ public class TestUtils {
      * Operations tested.
      */
     public enum OPERATIONS {
-        GET_BUCKET_LOCATION,
+        GET_BUCKET_REGION,
         GET_OBJECT,
         GET_OBJECT_METADATA,
         PUT_OBJECT,

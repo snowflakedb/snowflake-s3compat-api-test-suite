@@ -35,7 +35,6 @@ import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.DeleteObjectsRequest;
 import software.amazon.awssdk.services.s3.model.DeleteObjectsResponse;
 import software.amazon.awssdk.services.s3.model.EncodingType;
-import software.amazon.awssdk.services.s3.model.GetBucketLocationResponse;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 import software.amazon.awssdk.services.s3.model.HeadBucketRequest;
@@ -175,28 +174,12 @@ public class S3CompatStorageClient implements StorageClient {
         return new S3CompatApiException(ex.statusCode(), errorCode, ex.getMessage(), ex);
     }
 
-    /** True when the service rejected the request because it was signed with, or sent to, the wrong region. */
-    private static boolean isWrongRegionError(S3Exception ex) {
-        String code = ex.awsErrorDetails() == null ? null : ex.awsErrorDetails().errorCode();
-        return "AuthorizationHeaderMalformed".equals(code) || "PermanentRedirect".equals(code)
-                || ex.statusCode() == 301 || ex.statusCode() == 307;
-    }
-
     /**
-     * The region of a bucket after a request to it was rejected for its region. In this order: the bucket region of a HEAD bucket request (an empty region or "US" is
-     * us-east-1); if that request fails, its x-amz-bucket-region response header, or else the region of the endpoint
-     * in its Location response header; otherwise null.
+     * True when the status of a HEAD bucket error means that the request was signed with, or sent to, the wrong region: a
+     * 400 or a redirect. Other errors, such as a 403 or a 404, carry no region to recover.
      */
-    private @Nullable String recoverBucketRegion(String bucketName) {
-        try {
-            String region = this.s3Client.headBucket(HeadBucketRequest.builder().bucket(bucketName).build()).bucketRegion();
-            if (region == null || region.isEmpty() || "US".equals(region)) {
-                return "us-east-1";
-            }
-            return region;
-        } catch (S3Exception headEx) {
-            return regionFromErrorHeaders(headEx);
-        }
+    private static boolean isWrongRegionError(S3Exception ex) {
+        return ex.statusCode() == 400 || ex.statusCode() == 301 || ex.statusCode() == 307;
     }
 
     /** The region in the x-amz-bucket-region header of an error response, or else in its Location (redirect) header. */
@@ -304,41 +287,24 @@ public class S3CompatStorageClient implements StorageClient {
     }
 
     @Override
-    public String getBucketLocation(String bucketName) {
+    public String getBucketRegionThroughMetadata(String bucketName) {
         try {
-            GetBucketLocationResponse response = timed(PerfMeasurement.FUNC_NAME.GET_BUCKET_LOCATION,
-                    () -> this.s3Client.getBucketLocation(r -> r.bucket(bucketName)));
-            String location = response.locationConstraintAsString();
-            if (location == null || location.isEmpty() || "US".equals(location)) {
-                // For backward compatibility reasons, AWS returns an empty location or "US" for us-east-1.
+            HeadBucketResponse response = timed(PerfMeasurement.FUNC_NAME.GET_BUCKET_REGION,
+                    () -> this.s3Client.headBucket(HeadBucketRequest.builder().bucket(bucketName).build()));
+            String region = response.bucketRegion();
+            if (region == null || region.isEmpty() || "US".equals(region)) {
+                // For backward compatibility reasons, AWS reports an empty region or "US" for us-east-1.
                 return "us-east-1";
             }
-            if ("EU".equals(location)) {
-                return "eu-west-1";
-            }
-            return location.toLowerCase(Locale.ROOT);
+            return region.toLowerCase(Locale.ROOT);
         } catch (S3Exception ex) {
+            // A request rejected for its region still tells the region of the bucket: in the x-amz-bucket-region
+            // header of the response, or else in its Location header.
             if (isWrongRegionError(ex)) {
-                String correctRegion = recoverBucketRegion(bucketName);
+                String correctRegion = regionFromErrorHeaders(ex);
                 if (correctRegion != null) {
                     return correctRegion.toLowerCase(Locale.ROOT);
                 }
-            }
-            throw toApiException(ex);
-        }
-    }
-
-    @Override
-    public String getBucketRegionThroughMetadata(String bucketName) {
-        try {
-            HeadBucketResponse response = timed(PerfMeasurement.FUNC_NAME.GET_OBJECT_METADATA,
-                    () -> this.s3Client.headBucket(HeadBucketRequest.builder().bucket(bucketName).build()));
-            String region = response.sdkHttpResponse().firstMatchingHeader(BUCKET_REGION_HEADER_NAME).orElse(null);
-            return region == null ? null : region.toLowerCase(Locale.ROOT);
-        } catch (S3Exception ex) {
-            String correctRegion = regionFromErrorHeaders(ex);
-            if (correctRegion != null) {
-                return correctRegion.toLowerCase(Locale.ROOT);
             }
             throw toApiException(ex);
         }

@@ -15,15 +15,10 @@ import java.util.List;
  */
 public interface StorageClient extends AutoCloseable {
     /**
-     * Gets the geographical location where stored the specified bucket.
+     * Gets the region of a bucket with a HEAD bucket request: the "x-amz-bucket-region" header returned by the service
+     * (an empty region or "US" is us-east-1), also when the request is rejected because it was sent to the wrong region.
      * @param bucketName The name of the bucket to lookup.
-     * @return The location of the bucket.
-     */
-    String getBucketLocation(String bucketName);
-    /**
-     * Gets the region of a bucket from the "x-amz-bucket-region" header returned by the service.
-     * @param bucketName The name of the bucket to lookup.
-     * @return The region of the bucket, or null if the service did not return it.
+     * @return The region of the bucket.
      */
     String getBucketRegionThroughMetadata(String bucketName);
     /**

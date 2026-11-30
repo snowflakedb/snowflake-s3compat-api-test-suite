@@ -154,8 +154,8 @@ public class PerfMeasurement {
 
     private void measureOneFunc(FUNC_NAME func_name, int times) {
         switch (func_name) {
-            case GET_BUCKET_LOCATION:
-                measureGetBucketLocation(times);
+            case GET_BUCKET_REGION:
+                measureGetBucketRegion(times);
                 break;
             case GET_OBJECT:
                 measureGetObject(times);
@@ -193,7 +193,7 @@ public class PerfMeasurement {
         }
     }
     private void collectPerfStats(int times) {
-        measureGetBucketLocation(times);
+        measureGetBucketRegion(times);
         measureGetObject(times);
         measureGetObjectMetadata(times);
         measurePutObject(times);
@@ -205,10 +205,10 @@ public class PerfMeasurement {
         measureDeleteObject(times);
         measureDeleteObjects(times /* numOfFilesToDelete */);
     }
-    private void measureGetBucketLocation(int times) {
-        clientWithRegion1.setPerfMeasurement(FUNC_NAME.GET_BUCKET_LOCATION);
+    private void measureGetBucketRegion(int times) {
+        clientWithRegion1.setPerfMeasurement(FUNC_NAME.GET_BUCKET_REGION);
         for (int i = 0; i < times; i++) {
-            clientWithRegion1.getBucketLocation(bucketName);
+            clientWithRegion1.getBucketRegionThroughMetadata(bucketName);
         }
     }
     private void measureGetObjectMetadata(int times) {
@@ -331,7 +331,7 @@ public class PerfMeasurement {
     }
 
     public enum FUNC_NAME {
-        GET_BUCKET_LOCATION("getBucketLocation"),
+        GET_BUCKET_REGION("getBucketRegion"),
         GET_OBJECT("getObject"),
         GET_OBJECT_METADATA("getObjectMetadata"),
         PUT_OBJECT("putObject"),

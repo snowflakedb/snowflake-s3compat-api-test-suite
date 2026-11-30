@@ -105,7 +105,7 @@ Test a specific API, eg: test getObject
 ```
 The same with Maven, from the root of the repo:
 ```bash
-mvn -pl s3compatapi test -Dtest=S3CompatApiTest#getBucketLocation
+mvn -pl s3compatapi test -Dtest=S3CompatApiTest#getBucketRegion
 mvn -pl s3compatapi test -Dtest=S3CompatApiTest
 ```
 
@@ -145,7 +145,7 @@ Perf data is also stored in .txt file for other processing if necessary.
 ## List of S3Compat APIs
 Below is the list of APIs called in this repo:
 ```
-getBucketLocation
+getBucketRegion (HEAD bucket, region from the x-amz-bucket-region header)
 getObject (include read with content range)
 getObjectMetadata
 putObject
@@ -166,9 +166,9 @@ If all of your APIs pass the tests in this repo, please refer to our public docu
 ## Troubleshooting
 We expect the storage vendors provide S3-compatible APIs, which should work like S3 APIs. We have observed there are still differences between storage vendors.
 Below are some troubleshooting tips. When your tests fail, please refer to the source code to see what are the test cases.
-1. getBucketLocation tests fail
+1. getBucketRegion tests fail
 
-   We call getObjectMetadata() for header "x-amz-bucket-region" to retrieve the region for a bucket, because the region is required for SigV4. If you confirm that your service ignores the bucket location (region) in the SigV4 from the request, then you can ignore the test failures for getBucketLocation. If your service requires SigV4, then your service should support getObjectMetadata() responded with "x-amz-bucket-region" header OR support getBucketLocation().
+   We send a HEAD bucket request and read the header "x-amz-bucket-region" of the response to retrieve the region for a bucket, because the region is required for SigV4. A request signed with another region has to be answered with an error response (status 400, or a redirect) that carries the same "x-amz-bucket-region" header (or a "Location" header with the regional endpoint), so that the client can find the right region. If you confirm that your service ignores the region in the SigV4 from the request, then you can ignore the test failures for getBucketRegion. If your service requires SigV4, then your service should support HEAD bucket responding with the "x-amz-bucket-region" header.
 2. negative tests fail
 
    For some negative test cases, AWS S3 returns 404 or 403, while your APIs return 400 or other error codes, so your test fails as the error code is different from what the test case expects.
