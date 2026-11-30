@@ -128,7 +128,7 @@ public class S3CompatStorageClient implements StorageClient {
     /**
      * Constructor for a client of the endpoint and addressing style from {@link EnvConstants}.
      * @param credentials Static credentials, null for anonymous requests.
-     * @param region The region the client targeting, null to let the client pick the default for the endpoint.
+     * @param region The region the client targeting, null for the default region ("auto" for Cloudflare R2 endpoints, "us-west-2" otherwise).
      */
     public S3CompatStorageClient(@Nullable S3CompatCredentials credentials, @Nullable String region) {
         this(credentials, region, EnvConstants.ENDPOINT, EnvConstants.PATH_STYLE_ACCESS);

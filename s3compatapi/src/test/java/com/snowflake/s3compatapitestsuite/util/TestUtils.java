@@ -37,14 +37,14 @@ public class TestUtils {
     }
 
     /**
-     * Expect an authentication / authorization error from function call. AWS S3 answers 403, other services may
+     * Expect a client error from function call, for the authentication / authorization negative cases and the lookup of a missing bucket. AWS S3 answers 403, other services may
      * answer with another 4xx status code (for example 401 or 400); per the Readme, troubleshooting item 2,
      * that is accepted as long as the service returns a reasonable error. The call still fails if there is no
      * error, if the status is not a 4xx (so 2xx, 3xx, 5xx fail), or if the failure is not an error response of
      * the service (timeouts, connection errors...).
      *
      * @param cbt The function call that would throw exception
-     * @param expectedStatusCode Status code AWS S3 returns, 403
+     * @param expectedStatusCode Status code AWS S3 returns, for example 403
      * @param expectedErrorCode Error code AWS S3 returns, for example "InvalidAccessKeyId"
      * @param expectedMsg Expected error message, not verified.
      */

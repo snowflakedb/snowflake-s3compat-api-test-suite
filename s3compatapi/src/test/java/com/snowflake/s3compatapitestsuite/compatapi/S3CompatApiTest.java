@@ -19,8 +19,11 @@ import java.util.concurrent.TimeUnit;
  * See the Readme for the environment variables to provide.
  */
 class S3CompatApiTest {
-    /** A client created without providing specific region. */
-    private static StorageClient clientWithNoRegionSpecified;
+    /**
+     * A client signed with the default region ("auto" for Cloudflare R2 endpoints, "us-west-2" otherwise), used to look up the
+     * region of a bucket.
+     */
+    private static StorageClient clientWithDefaultRegion;
     /** A client created with region TestConstants.region1 provided. */
     private static StorageClient clientWithRegion1;
     /** A client created with region TestConstants.region2 provided. */
@@ -47,7 +50,7 @@ class S3CompatApiTest {
         S3CompatCredentials wrongSecret = new S3CompatCredentials(credentials.getAccessKey(), "invalid_key_id");
         clientWithRegion1 = new S3CompatStorageClient(credentials, EnvConstants.REGION_1);
         clientWithRegion2 = new S3CompatStorageClient(credentials, EnvConstants.REGION_2);
-        clientWithNoRegionSpecified = new S3CompatStorageClient(credentials, null);
+        clientWithDefaultRegion = new S3CompatStorageClient(credentials, null);
         clientWithInvalidKeyId = new S3CompatStorageClient(wrongKeyId, EnvConstants.REGION_1);
         clientWithInvalidSecret = new S3CompatStorageClient(wrongSecret, EnvConstants.REGION_1);
         clientWithNoCredentials = new S3CompatStorageClient(null, EnvConstants.REGION_1);
@@ -72,7 +75,7 @@ class S3CompatApiTest {
     }
     @AfterEach
     public void closeClients() {
-        for (StorageClient client : Arrays.asList(clientWithRegion1, clientWithRegion2, clientWithNoRegionSpecified,
+        for (StorageClient client : Arrays.asList(clientWithRegion1, clientWithRegion2, clientWithDefaultRegion,
                 clientWithInvalidKeyId, clientWithInvalidSecret, clientWithNoCredentials)) {
             client.close();
         }
@@ -132,11 +135,11 @@ class S3CompatApiTest {
                 // Troubleshooting section in Readme.md.
                 Assertions.assertEquals(EnvConstants.REGION_1, clientWithRegion1.getBucketRegionThroughMetadata(EnvConstants.BUCKET_AT_REGION_1));
             }
-            if (!clientWithNoRegionSpecified.getBucketLocation(EnvConstants.BUCKET_AT_REGION_1).equals(EnvConstants.REGION_1)) {
+            if (!clientWithDefaultRegion.getBucketLocation(EnvConstants.BUCKET_AT_REGION_1).equals(EnvConstants.REGION_1)) {
                 Assertions.assertEquals(EnvConstants.REGION_1, clientWithRegion2.getBucketRegionThroughMetadata(EnvConstants.BUCKET_AT_REGION_1));
             }
             if (!clientWithRegion2.getBucketLocation(EnvConstants.BUCKET_AT_REGION_1).equals(EnvConstants.REGION_1)) {
-                Assertions.assertEquals(EnvConstants.REGION_1, clientWithNoRegionSpecified.getBucketRegionThroughMetadata(EnvConstants.BUCKET_AT_REGION_1));
+                Assertions.assertEquals(EnvConstants.REGION_1, clientWithDefaultRegion.getBucketRegionThroughMetadata(EnvConstants.BUCKET_AT_REGION_1));
             }
         } else {
             // REGION_1 is unknown: there is no expected region to compare to, the clients signed with the default
@@ -153,8 +156,9 @@ class S3CompatApiTest {
                         "Requests signed with the region reported by the service, " + reportedRegion + ", are not accepted");
             }
         }
-        // Negative test: bucket does not exist
-        TestUtils.functionCallThrowsException(() -> clientWithNoRegionSpecified.getBucketLocation(EnvConstants.NOT_EXISTING_BUCKET),
+        // Negative test: bucket does not exist. The default region may not be the region of the service, then it
+        // answers with a region error instead of NoSuchBucket: any 4xx is accepted.
+        TestUtils.functionCallThrowsAuthException(() -> clientWithDefaultRegion.getBucketLocation(EnvConstants.NOT_EXISTING_BUCKET),
                 404 /* expectedStatusCode */,
                 "NoSuchBucket" /* expectedErrorCode */,
                 "The specified bucket does not exist" /* expectedErrorMsg */);
