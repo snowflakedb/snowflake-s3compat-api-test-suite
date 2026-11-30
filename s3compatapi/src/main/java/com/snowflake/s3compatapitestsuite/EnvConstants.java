@@ -5,7 +5,6 @@ package com.snowflake.s3compatapitestsuite;
 
 import com.google.common.base.Strings;
 import com.snowflake.s3compatapitestsuite.compatapi.RegionResolver;
-import com.snowflake.s3compatapitestsuite.compatapi.SdkVersion;
 import com.snowflake.s3compatapitestsuite.options.CliOptions;
 
 import java.util.Map;
@@ -53,7 +52,6 @@ public class EnvConstants {
      *                             (and removes) those objects itself.
      *  PAGE_LISTING_TOTAL_SIZE    The total size of objects on the above prefix: PREFIX_FOR_PAGE_LISTING.
      *                             Required when PREFIX_FOR_PAGE_LISTING is provided.
-     *  S3COMPAT_SDK_VERSION       AWS SDK to test with: v2 (default) or v1.
      *  PATH_STYLE_ACCESS          true to use path style access, default false (virtual host style).
      * *************************************************************************************************
      */
@@ -101,10 +99,6 @@ public class EnvConstants {
      */
     public static int PAGE_LISTING_TOTAL_SIZE = 0;
     /**
-     * The AWS SDK used by the clients.
-     */
-    public static SdkVersion SDK_VERSION = SdkVersion.DEFAULT;
-    /**
      * Use path style access instead of virtual host style access.
      */
     public static boolean PATH_STYLE_ACCESS = false;
@@ -138,7 +132,6 @@ public class EnvConstants {
         } else {
             PAGE_LISTING_TOTAL_SIZE = Integer.parseInt(getConstantValue(CliOptions.S3COMPAT_OPTIONS.PAGE_LISTING_TOTAL_SIZE, options));
         }
-        SDK_VERSION = SdkVersion.parse(getOptionalValue(CliOptions.S3COMPAT_OPTIONS.S3COMPAT_SDK_VERSION, options));
         PATH_STYLE_ACCESS = Boolean.parseBoolean(getOptionalValue(CliOptions.S3COMPAT_OPTIONS.PATH_STYLE_ACCESS, options));
     }
 

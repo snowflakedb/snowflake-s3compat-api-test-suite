@@ -4,7 +4,7 @@
 package com.snowflake.s3compatapitestsuite.compatapi;
 
 /**
- * SDK neutral description of an object returned by a get object request. The content stream is not
+ * Description of an object returned by a get object request. The content stream is not
  * exposed: the tests only validate the response headers.
  */
 public class S3CompatObject {

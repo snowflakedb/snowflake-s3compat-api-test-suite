@@ -9,8 +9,7 @@ import org.jetbrains.annotations.Nullable;
 import java.util.List;
 
 /**
- * Interface representing a storage client. It only uses SDK neutral types; there is one implementation
- * for the AWS SDK v1 and one for the AWS SDK v2, see {@link StorageClientFactory}.
+ * Interface representing a storage client, implemented by {@link S3CompatStorageClient}.
  *
  * <p>Service errors (HTTP status codes of 300 and above) are reported as {@link S3CompatApiException}.
  */

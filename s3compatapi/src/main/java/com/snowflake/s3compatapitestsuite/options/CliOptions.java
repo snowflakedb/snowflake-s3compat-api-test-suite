@@ -54,7 +54,6 @@ public class CliOptions {
         BUCKET_EXISTS_BUT_NOT_ACCESSIBLE (new Option("NOT_ACCESSIBLE_BUCKET", true, "a bucket that is not accessible by the provided keys, in region1")),
         PREFIX_FOR_PAGE_LISTING(new Option("PREFIX_FOR_PAGE_LISTING", true, "the prefix for testing page listing")),
         PAGE_LISTING_TOTAL_SIZE(new Option("PAGE_LISTING_TOTAL_SIZE", true, "page listing total size")),
-        S3COMPAT_SDK_VERSION(new Option("S3COMPAT_SDK_VERSION", true, "AWS SDK used by the test suite: v1 or v2 (default)")),
         PATH_STYLE_ACCESS(new Option("PATH_STYLE_ACCESS", true, "true to use path style instead of virtual host style access (default false)"));
 
         private final Option op;

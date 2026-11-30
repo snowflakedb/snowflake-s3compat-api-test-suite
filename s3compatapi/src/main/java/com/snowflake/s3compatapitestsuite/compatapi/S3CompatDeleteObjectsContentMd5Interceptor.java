@@ -1,7 +1,7 @@
 /**
  * Copyright (c) 2022 Snowflake Inc. All rights reserved.
  */
-package com.snowflake.s3compatapitestsuite.compatapi.v2;
+package com.snowflake.s3compatapitestsuite.compatapi;
 
 import software.amazon.awssdk.core.SdkRequest;
 import software.amazon.awssdk.core.interceptor.Context;

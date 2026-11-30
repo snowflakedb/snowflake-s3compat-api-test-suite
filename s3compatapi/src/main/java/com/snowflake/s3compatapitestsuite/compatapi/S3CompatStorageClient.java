@@ -1,20 +1,17 @@
 /**
  * Copyright (c) 2022 Snowflake Inc. All rights reserved.
  */
-package com.snowflake.s3compatapitestsuite.compatapi.v2;
+package com.snowflake.s3compatapitestsuite.compatapi;
 
-import com.snowflake.s3compatapitestsuite.compatapi.AbstractStorageClient;
-import com.snowflake.s3compatapitestsuite.compatapi.DeleteRemoteObjectSpec;
-import com.snowflake.s3compatapitestsuite.compatapi.ObjectSummary;
-import com.snowflake.s3compatapitestsuite.compatapi.PutResult;
-import com.snowflake.s3compatapitestsuite.compatapi.RegionResolver;
-import com.snowflake.s3compatapitestsuite.compatapi.RemoteObjectMetadata;
 import com.snowflake.s3compatapitestsuite.compatapi.S3CompatApiException;
 import com.snowflake.s3compatapitestsuite.compatapi.S3CompatCredentials;
 import com.snowflake.s3compatapitestsuite.compatapi.S3CompatObject;
-import com.snowflake.s3compatapitestsuite.compatapi.VersionSummary;
-import com.snowflake.s3compatapitestsuite.compatapi.WriteObjectSpec;
+import com.snowflake.s3compatapitestsuite.EnvConstants;
 import com.snowflake.s3compatapitestsuite.perf.PerfMeasurement;
+import com.snowflake.s3compatapitestsuite.perf.PerfMeasurementRecorder;
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.jetbrains.annotations.Nullable;
 import software.amazon.awssdk.auth.credentials.AnonymousCredentialsProvider;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
@@ -57,6 +54,8 @@ import software.amazon.awssdk.services.s3.model.S3Exception;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
 
+import java.io.File;
+import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.URI;
@@ -67,6 +66,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 /**
@@ -84,7 +84,15 @@ import java.util.stream.Collectors;
  *   <li>the standard retry strategy with {@value #MAX_ERROR_RETRY} attempts.</li>
  * </ul>
  */
-public class S3CompatStorageClientV2 extends AbstractStorageClient {
+public class S3CompatStorageClient implements StorageClient {
+    private static final Logger logger = LogManager.getLogger(S3CompatStorageClient.class);
+
+    /** Socket / API call timeout, in MS. */
+    private static final int TIME_OUT = 300_000;
+    private static final int MAX_ERROR_RETRY = 5;
+    private static final String BUCKET_REGION_HEADER_NAME = "x-amz-bucket-region";
+    private static final int DEFAULT_PRESIGNED_URL_LIFETIME_SECS = 3600;
+
     private static final Duration CONNECTION_TIMEOUT = Duration.ofSeconds(10);
     private static final Duration CONNECTION_ACQUISITION_TIMEOUT = Duration.ofSeconds(10);
     private static final int MAX_CONNECTIONS = 400;
@@ -94,6 +102,8 @@ public class S3CompatStorageClientV2 extends AbstractStorageClient {
     private final boolean pathStyleAccess;
     private String region;
     private S3Client s3Client;
+    private boolean measurementPerformance = false;
+    private PerfMeasurementRecorder perfMeasurement;
 
     /**
      * Constructor for a s3 compat storage client.
@@ -103,7 +113,7 @@ public class S3CompatStorageClientV2 extends AbstractStorageClient {
      * @param endpoint Endpoint the client would make requests to.
      * @param pathStyleAccess Use path style access instead of virtual host style access.
      */
-    public S3CompatStorageClientV2(
+    public S3CompatStorageClient(
             @Nullable S3CompatCredentials credentials,
             @Nullable String region,
             String endpoint,
@@ -113,6 +123,15 @@ public class S3CompatStorageClientV2 extends AbstractStorageClient {
         this.pathStyleAccess = pathStyleAccess;
         this.region = RegionResolver.resolve(region, endpoint);
         this.s3Client = createS3Client();
+    }
+
+    /**
+     * Constructor for a client of the endpoint and addressing style from {@link EnvConstants}.
+     * @param credentials Static credentials, null for anonymous requests.
+     * @param region The region the client targeting, null to let the client pick the default for the endpoint.
+     */
+    public S3CompatStorageClient(@Nullable S3CompatCredentials credentials, @Nullable String region) {
+        this(credentials, region, EnvConstants.ENDPOINT, EnvConstants.PATH_STYLE_ACCESS);
     }
 
     private AwsCredentialsProvider credentialsProvider() {
@@ -164,8 +183,7 @@ public class S3CompatStorageClientV2 extends AbstractStorageClient {
     }
 
     /**
-     * The region of a bucket after a request to it was rejected for its region, SDK v2 does not expose the error body that
-     * SDK v1 reads it from. In this order: the bucket region of a HEAD bucket request (an empty region or "US" is
+     * The region of a bucket after a request to it was rejected for its region. In this order: the bucket region of a HEAD bucket request (an empty region or "US" is
      * us-east-1); if that request fails, its x-amz-bucket-region response header, or else the region of the endpoint
      * in its Location response header; otherwise null.
      */
@@ -209,6 +227,80 @@ public class S3CompatStorageClientV2 extends AbstractStorageClient {
             return null;
         }
         return eTag.replace("\"", "");
+    }
+
+    /** Run an API call, recording its elapsed time if perf measurement is on for {@code funcName}. */
+    private <T> T timed(PerfMeasurement.FUNC_NAME funcName, Supplier<T> call) {
+        if (measurementPerformance && perfMeasurement != null) {
+            perfMeasurement.startTiming(funcName);
+        }
+        T result = call.get();
+        if (measurementPerformance && perfMeasurement != null) {
+            perfMeasurement.recordElapsedTime(funcName);
+        }
+        return result;
+    }
+
+    @Override
+    public void setMeasurementPerformance(boolean measurementPerformance) {
+        this.measurementPerformance = measurementPerformance;
+    }
+
+    @Override
+    public void setPerfMeasurement(PerfMeasurement.FUNC_NAME funcName) {
+        this.perfMeasurement = new PerfMeasurementRecorder(funcName);
+    }
+
+    @Override
+    public S3CompatObject getObject(String bucketName, String key) {
+        return getObject(bucketName, key, null, null);
+    }
+
+    @Override
+    public PutResult putObject(String bucketName, String key, String fileName) {
+        final File file = new File(fileName);
+        try {
+            WriteObjectSpec writeObjectSpec = new WriteObjectSpec(bucketName, key, () -> new FileInputStream(file), file.length(), null /* timeoutInMs */, null);
+            return putObject(writeObjectSpec);
+        } catch (IOException e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    @Override
+    public PutResult putObject(WriteObjectSpec writeObjectSpec) {
+        PutResult putResult = timed(PerfMeasurement.FUNC_NAME.PUT_OBJECT, () -> doPutObject(writeObjectSpec));
+        if (putResult == null) {
+            throw new RuntimeException("Put Object result should not be null! ");
+        }
+        // Read after write.
+        RemoteObjectMetadata objectMetadata = getObjectMetadata(writeObjectSpec.getBucketName(), writeObjectSpec.getFilePath(), putResult.getVersionId());
+        if (putResult.getVersionId() != null && !putResult.getVersionId().equalsIgnoreCase(objectMetadata.getObjectVersionId())) {
+            throw new RuntimeException("Version id not match a read after write.");
+        }
+        logger.log(Level.INFO, "Put " + objectMetadata.getObjectContentLength() + " bytes to remote location " + writeObjectSpec.getBucketName() + "/" + writeObjectSpec.getFilePath());
+        return putResult;
+    }
+
+    private static void checkListFunc(PerfMeasurement.FUNC_NAME funcName) {
+        if (!(funcName == PerfMeasurement.FUNC_NAME.LIST_OBJECTS_V2 || funcName == PerfMeasurement.FUNC_NAME.LIST_LARGE_NUM_OBJECTS)) {
+            throw new IllegalArgumentException("Only LIST_OBJECT_V2 or LIST_LARGE_NUM_OBJECTS allowed, illegal param: " + funcName.name());
+        }
+    }
+
+    @Override
+    public List<ObjectSummary> listObjectsV2(String bucketName, String prefix, @Nullable Integer maxKeys) {
+        return listObjectsV2(bucketName, prefix, maxKeys, PerfMeasurement.FUNC_NAME.LIST_OBJECTS_V2);
+    }
+
+    @Override
+    public int deleteObjects(String bucketName, String prefixPath) {
+        int numDeleted = 0;
+        for (ObjectSummary file : listObjectsV2(bucketName, prefixPath, null)) {
+            deleteObject(bucketName, file.getKey());
+            numDeleted++;
+        }
+        return numDeleted;
     }
 
     @Override
@@ -299,8 +391,8 @@ public class S3CompatStorageClientV2 extends AbstractStorageClient {
         }
     }
 
-    @Override
-    protected PutResult doPutObject(WriteObjectSpec writeObjectSpec) {
+    /** Upload the object, without any verification. */
+    private PutResult doPutObject(WriteObjectSpec writeObjectSpec) {
         PutObjectRequest.Builder request = PutObjectRequest.builder()
                 .bucket(writeObjectSpec.getBucketName())
                 .key(writeObjectSpec.getFilePath())
@@ -375,7 +467,7 @@ public class S3CompatStorageClientV2 extends AbstractStorageClient {
                 do {
                     response = this.s3Client.listObjectVersions(request.build());
                     response.versions().forEach(v -> versions.add(new VersionSummary(v.key(), v.versionId(), stripQuotes(v.eTag()), v.size() == null ? 0 : v.size())));
-                    // Like SDK v1, delete markers are part of the result: they have versions too, and must be deleted to empty a prefix.
+                    // Delete markers are part of the result: they have versions too, and must be deleted to empty a prefix.
                     response.deleteMarkers().forEach(m -> versions.add(new VersionSummary(m.key(), m.versionId(), null, 0)));
                     request.keyMarker(response.nextKeyMarker()).versionIdMarker(response.nextVersionIdMarker());
                 } while (Boolean.TRUE.equals(response.isTruncated()));
@@ -448,7 +540,7 @@ public class S3CompatStorageClientV2 extends AbstractStorageClient {
         int lifetimeInSecs = expiryTimeInSec < 0 ? DEFAULT_PRESIGNED_URL_LIFETIME_SECS : expiryTimeInSec;
         GetObjectRequest.Builder getRequest = GetObjectRequest.builder().bucket(bucketName).key(key);
         if (contentType != null && !contentType.isEmpty()) {
-            // Sign the Content-Type header, like the SDK v1 presigner does.
+            // Sign the Content-Type header.
             getRequest.overrideConfiguration(o -> o.putHeader("Content-Type", contentType));
         }
         GetObjectPresignRequest presignRequest = GetObjectPresignRequest.builder()

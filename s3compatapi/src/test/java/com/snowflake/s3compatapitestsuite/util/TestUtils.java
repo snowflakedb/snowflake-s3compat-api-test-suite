@@ -15,7 +15,7 @@ public class TestUtils {
      * @param expectedStatusCode Expected status code from the exception
      * @param expectedErrorCode Expected error code from the exception. Several acceptable codes can be given
      *                          separated by '|'; this is for HEAD requests, which have no response body, so
-     *                          the error code is made up by the SDK and differs between SDK v1 and v2.
+     *                          the error code is made up by the SDK.
      * @param expectedMsg Expected error message.
      * @throws Exception
      */

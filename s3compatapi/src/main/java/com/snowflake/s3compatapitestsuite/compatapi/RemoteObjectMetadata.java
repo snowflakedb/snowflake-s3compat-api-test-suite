@@ -11,7 +11,7 @@ import java.util.Objects;
 import java.util.TreeMap;
 
 /**
- * SDK neutral metadata about an object stored in remote storage (the result of a HEAD object request).
+ * Metadata about an object stored in remote storage (the result of a HEAD object request).
  */
 public class RemoteObjectMetadata {
     /** Length of the object content. */

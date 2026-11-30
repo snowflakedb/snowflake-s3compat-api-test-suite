@@ -4,9 +4,8 @@
 package com.snowflake.s3compatapitestsuite.compatapi;
 
 /**
- * SDK neutral view of an error response returned by the S3-compatible service. Both the v1
- * (AmazonS3Exception) and v2 (S3Exception) clients convert service errors to this type, so the tests
- * can assert on the HTTP status and S3 error code regardless of the SDK in use.
+ * An error response returned by the S3-compatible service: the HTTP status and the S3 error code. The client converts
+ * the SDK's service exceptions to this type, so the tests only deal with the status and the code.
  */
 public class S3CompatApiException extends RuntimeException {
     private final int statusCode;

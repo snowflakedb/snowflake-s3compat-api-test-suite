@@ -21,8 +21,7 @@
         <argumentA>java.base/jdk.internal.misc=ALL-UNNAMED</argumentA>
         <argumentB>java.logging/java.util.logging=ALL-UNNAMED</argumentB>
         <argumentC>java.base/java.lang=ALL-UNNAMED</argumentC>
-        <aws.sdk.v1.version>1.12.62</aws.sdk.v1.version>
-        <aws.sdk.v2.version>2.59.6</aws.sdk.v2.version>
+        <aws.sdk.version>2.59.6</aws.sdk.version>
         <!-- JUnit tags to exclude, e.g. -Ds3compat.excludedGroups=large-object to skip the 5GB upload test. -->
         <s3compat.excludedGroups></s3compat.excludedGroups>
     </properties>
@@ -122,21 +121,15 @@
     </build>
 
     <dependencies>
-        <!-- AWS SDK v1 and v2 are both on the classpath; the S3COMPAT_SDK_VERSION setting picks one at runtime. -->
-        <dependency>
-            <groupId>com.amazonaws</groupId>
-            <artifactId>aws-java-sdk-s3</artifactId>
-            <version>${aws.sdk.v1.version}</version>
-        </dependency>
         <dependency>
             <groupId>software.amazon.awssdk</groupId>
             <artifactId>s3</artifactId>
-            <version>${aws.sdk.v2.version}</version>
+            <version>${aws.sdk.version}</version>
         </dependency>
         <dependency>
             <groupId>software.amazon.awssdk</groupId>
             <artifactId>apache-client</artifactId>
-            <version>${aws.sdk.v2.version}</version>
+            <version>${aws.sdk.version}</version>
         </dependency>
         <dependency>
             <groupId>org.apache.logging.log4j</groupId>
@@ -171,11 +164,6 @@
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter-engine</artifactId>
             <version>5.8.2</version>
-        </dependency>
-        <dependency>
-            <groupId>javax.xml.bind</groupId>
-            <artifactId>jaxb-api</artifactId>
-            <version>2.3.1</version>
         </dependency>
         <dependency>
             <groupId>commons-cli</groupId>

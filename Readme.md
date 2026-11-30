@@ -21,33 +21,22 @@ export S3COMPAT_SECRET_KEY=<secret key>
 
 ./run-tests.sh
 ```
-That builds the suite and runs every test with the AWS SDK for Java v2. `./run-tests.sh --help` lists the options.
+That builds the suite and runs every test. `./run-tests.sh --help` lists the options.
 
-AWS SDK version: v2 (default) or v1
-===================================
-The suite can use either the AWS SDK for Java v2 (default) or v1 to talk to your service. Use v1 to compare, or to
-check a service that you know works with SDK v1.
+How the client is configured
+============================
+The suite talks to your service with the AWS SDK for Java v2:
 
-| How to select | SDK v2 (default) | SDK v1 |
-|---|---|---|
-| Script option | `./run-tests.sh` or `./run-tests.sh --sdk v2` | `./run-tests.sh --sdk v1` |
-| Environment variable | `export S3COMPAT_SDK_VERSION=v2` | `export S3COMPAT_SDK_VERSION=v1` |
-| Maven system property | `mvn test -DS3COMPAT_SDK_VERSION=v2` | `mvn test -DS3COMPAT_SDK_VERSION=v1` |
-
-The environment variable takes precedence over the system property. The same setting applies to the performance stats.
-
-How the clients are configured:
-
-| | SDK v2 | SDK v1 |
-|---|---|---|
-| Endpoint | `END_POINT`, https unless a scheme is given | same |
-| Addressing | Virtual host style, path style with `PATH_STYLE_ACCESS=true` | same |
-| Signing | SigV4 | SigV4 |
-| Region | `REGION_1`. If blank or unknown (for example `unknown`), `auto` for Cloudflare R2 endpoints (`*.r2.cloudflarestorage.com`) and `us-west-2` for every other endpoint | same |
-| Credentials | Static credentials; anonymous requests when none are given | same |
-| Checksums | The v2 default, a CRC checksum on every request (in a chunked body when uploading), is turned off: checksums are only calculated and validated when the API requires it. Many S3 compatible services reject the default. `DeleteObjects` requests carry a `Content-MD5` header. | n/a |
-| Uploads | Single `PutObject` request with a known content length (up to 5GB), no multipart upload | same |
-| Timeouts, retries | 300s socket timeout, 10s connect timeout, 5 attempts per request | 300s socket timeout, up to 5 retries |
+| | |
+|---|---|
+| Endpoint | `END_POINT`, https unless a scheme is given |
+| Addressing | Virtual host style, path style with `PATH_STYLE_ACCESS=true` |
+| Signing | SigV4 |
+| Region | `REGION_1`. If blank or unknown (for example `unknown`), `auto` for Cloudflare R2 endpoints (`*.r2.cloudflarestorage.com`) and `us-west-2` for every other endpoint. When a request is rejected because of its region, the region of the bucket is found with a HEAD bucket request, or else from the `x-amz-bucket-region` or `Location` header of its error response. |
+| Credentials | Static credentials; anonymous requests when none are given |
+| Checksums | The SDK default, a CRC checksum on every request (in a chunked body when uploading), is turned off: checksums are only calculated and validated when the API requires it. Many S3 compatible services reject the default. `DeleteObjects` requests carry a `Content-MD5` header. |
+| Uploads | Single `PutObject` request with a known content length (up to 5GB), no multipart upload |
+| Timeouts, retries | 300s socket timeout, 10s connect timeout, 5 attempts per request |
 
 Build from Source Code
 ----------------------
@@ -84,7 +73,6 @@ Variables needed for running tests
        NOT_ACCESSIBLE_BUCKET      A bucket that is not accessible by the provided keys, at REGION_1. The tests on such a bucket are skipped if it is not provided.
        PREFIX_FOR_PAGE_LISTING    The prefix for testing listing large num of objects, at BUCKET_NAME_1, it needs to have over 1000 objects. If not provided, the tests create the objects under a new prefix and remove them at the end.
        PAGE_LISTING_TOTAL_SIZE    The total size of objects on the above prefix: PREFIX_FOR_PAGE_LISTING. Required when PREFIX_FOR_PAGE_LISTING is provided.
-       S3COMPAT_SDK_VERSION       AWS SDK to test with, v2 (default) or v1.
        PATH_STYLE_ACCESS          true to use path style instead of virtual host style access. Default: false.
 ```
 example to set environment variables:
@@ -111,14 +99,14 @@ Skip it with
 ```
 (the test is tagged `large-object`; with Maven, `-Ds3compat.excludedGroups=large-object`).
 
-Test a specific API, eg: test getObject, with SDK v1
+Test a specific API, eg: test getObject
 ```bash
-./run-tests.sh --sdk v1 --test getObject
+./run-tests.sh --test getObject
 ```
 The same with Maven, from the root of the repo:
 ```bash
 mvn -pl s3compatapi test -Dtest=S3CompatApiTest#getBucketLocation
-mvn -pl s3compatapi test -Dtest=S3CompatApiTest -DS3COMPAT_SDK_VERSION=v1
+mvn -pl s3compatapi test -Dtest=S3CompatApiTest
 ```
 
 Test using CLI variables (if environment variables not set setup yet)
@@ -139,7 +127,7 @@ Collect perf stats by passing arguments:
 ```bash
 ./run-perf.sh -a getObject,putObject -t 10
 ```
-Above command indicates to collect perf stats for 10 times of getObject and putObject. Add `--sdk v1` to use the SDK v1.
+Above command indicates to collect perf stats for 10 times of getObject and putObject.
 (`./run-perf.sh` builds the jar and runs `java -jar s3compatapi/target/snowflake-s3compat-api-tests-1.0-SNAPSHOT.jar` from the `s3compatapi` folder.)
 
 Visualize the performance stats

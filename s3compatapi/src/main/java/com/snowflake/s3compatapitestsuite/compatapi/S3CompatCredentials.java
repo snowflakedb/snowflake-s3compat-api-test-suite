@@ -4,7 +4,7 @@
 package com.snowflake.s3compatapitestsuite.compatapi;
 
 /**
- * SDK neutral static credentials. A null credentials object means anonymous (unsigned) requests.
+ * Static credentials. A null credentials object means anonymous (unsigned) requests.
  */
 public final class S3CompatCredentials {
     private final String accessKey;

@@ -16,8 +16,7 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * Test s3compat api calls needed for Snowflake.
- * See the Readme for the environment variables to provide. The AWS SDK used (v2 by default, or v1) is
- * selected with S3COMPAT_SDK_VERSION.
+ * See the Readme for the environment variables to provide.
  */
 class S3CompatApiTest {
     /** A client created without providing specific region. */
@@ -46,12 +45,12 @@ class S3CompatApiTest {
         credentials = new S3CompatCredentials(EnvConstants.ACCESS_KEY, EnvConstants.SECRET_KEY);
         S3CompatCredentials wrongKeyId = new S3CompatCredentials(nonExistingAccessKeyId(credentials.getAccessKey()), credentials.getSecretKey());
         S3CompatCredentials wrongSecret = new S3CompatCredentials(credentials.getAccessKey(), "invalid_key_id");
-        clientWithRegion1 = StorageClientFactory.create(credentials, EnvConstants.REGION_1);
-        clientWithRegion2 = StorageClientFactory.create(credentials, EnvConstants.REGION_2);
-        clientWithNoRegionSpecified = StorageClientFactory.create(credentials, null);
-        clientWithInvalidKeyId = StorageClientFactory.create(wrongKeyId, EnvConstants.REGION_1);
-        clientWithInvalidSecret = StorageClientFactory.create(wrongSecret, EnvConstants.REGION_1);
-        clientWithNoCredentials = StorageClientFactory.create(null, EnvConstants.REGION_1);
+        clientWithRegion1 = new S3CompatStorageClient(credentials, EnvConstants.REGION_1);
+        clientWithRegion2 = new S3CompatStorageClient(credentials, EnvConstants.REGION_2);
+        clientWithNoRegionSpecified = new S3CompatStorageClient(credentials, null);
+        clientWithInvalidKeyId = new S3CompatStorageClient(wrongKeyId, EnvConstants.REGION_1);
+        clientWithInvalidSecret = new S3CompatStorageClient(wrongSecret, EnvConstants.REGION_1);
+        clientWithNoCredentials = new S3CompatStorageClient(null, EnvConstants.REGION_1);
     }
     /**
      * An access key id that does not exist but looks like a real one (same length and characters), as some
@@ -81,7 +80,7 @@ class S3CompatApiTest {
     @AfterAll
     public static void tearDown() {
         // Delete all versions of files that we uploaded to each prefix during each test.
-        try (StorageClient client = StorageClientFactory.create(credentials, EnvConstants.REGION_1)) {
+        try (StorageClient client = new S3CompatStorageClient(credentials, EnvConstants.REGION_1)) {
             if (pageListingFixture != null) {
                 pageListingFixture.close();
                 pageListingClient.close();
@@ -149,7 +148,7 @@ class S3CompatApiTest {
             }
             Assertions.assertTrue(reportedRegion != null && !reportedRegion.isEmpty(),
                     "The service reported no region for the bucket, neither through getBucketLocation nor through x-amz-bucket-region");
-            try (StorageClient clientWithReportedRegion = StorageClientFactory.create(credentials, reportedRegion)) {
+            try (StorageClient clientWithReportedRegion = new S3CompatStorageClient(credentials, reportedRegion)) {
                 Assertions.assertNotNull(clientWithReportedRegion.getBucketRegionThroughMetadata(EnvConstants.BUCKET_AT_REGION_1),
                         "Requests signed with the region reported by the service, " + reportedRegion + ", are not accepted");
             }
@@ -324,8 +323,8 @@ class S3CompatApiTest {
         // Negative test: get metadata for a non-existing file
         TestUtils.functionCallThrowsException(() -> getObjectMetadata(clientWithRegion1, EnvConstants.BUCKET_AT_REGION_1, "not-existing" + filePath),
                 404 /* expectedStatusCode */,
-                // A HEAD response has no body, the error code is made up by the SDK: "404 Not Found" in v1, "NotFound" in v2.
-                "404 Not Found|NotFound|NoSuchKey" /* expectedErrorCode */,
+                // A HEAD response has no body, the error code is made up by the SDK, "NotFound" or "NoSuchKey" depending on its version.
+                "NotFound|NoSuchKey" /* expectedErrorCode */,
                 "Not Found" /* expectedRegionFromExceptionMsg */);
     }
     private RemoteObjectMetadata getObjectMetadata(StorageClient client, String bucketName, String key) {
@@ -344,7 +343,7 @@ class S3CompatApiTest {
     }
     void testPageListing() {
         if (pageListingFixture == null) {
-            pageListingClient = StorageClientFactory.create(credentials, EnvConstants.REGION_1);
+            pageListingClient = new S3CompatStorageClient(credentials, EnvConstants.REGION_1);
             pageListingFixture = PageListingFixture.prepare(pageListingClient);
         }
         // page listing, should have more than 1000 files on the location to trigger default page listing

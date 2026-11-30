@@ -11,7 +11,7 @@ import com.snowflake.s3compatapitestsuite.compatapi.PageListingFixture;
 import com.snowflake.s3compatapitestsuite.compatapi.PutResult;
 import com.snowflake.s3compatapitestsuite.compatapi.S3CompatCredentials;
 import com.snowflake.s3compatapitestsuite.compatapi.StorageClient;
-import com.snowflake.s3compatapitestsuite.compatapi.StorageClientFactory;
+import com.snowflake.s3compatapitestsuite.compatapi.S3CompatStorageClient;
 import com.snowflake.s3compatapitestsuite.compatapi.VersionSummary;
 import com.snowflake.s3compatapitestsuite.options.CliParser;
 import org.apache.commons.cli.CommandLine;
@@ -109,7 +109,7 @@ public class PerfMeasurement {
     private void setup() {
         EnvConstants.setUpParameterValues();
         bucketName =  EnvConstants.BUCKET_AT_REGION_1;
-        clientWithRegion1 = StorageClientFactory.create(new S3CompatCredentials(EnvConstants.ACCESS_KEY, EnvConstants.SECRET_KEY), EnvConstants.REGION_1);
+        clientWithRegion1 = new S3CompatStorageClient(new S3CompatCredentials(EnvConstants.ACCESS_KEY, EnvConstants.SECRET_KEY), EnvConstants.REGION_1);
         // put files in order for testing
         putObjectResult1 = clientWithRegion1.putObject(bucketName, prefix + '/' + EnvConstants.LOCAL_FILE_PATH_1 , EnvConstants.LOCAL_FILE_PATH_1);
         putObjectResult2 = clientWithRegion1.putObject(bucketName, prefix + '/' + EnvConstants.LOCAL_FILE_PATH_2, EnvConstants.LOCAL_FILE_PATH_2);
