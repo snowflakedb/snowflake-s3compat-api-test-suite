@@ -106,7 +106,7 @@ Test a specific API, eg: test getObject
 ```
 The same with Maven, from the root of the repo:
 ```bash
-mvn -pl s3compatapi test -Dtest=S3CompatApiTest#getBucketRegion
+mvn -pl s3compatapi test -Dtest=S3CompatApiTest#getObject
 mvn -pl s3compatapi test -Dtest=S3CompatApiTest
 ```
 
@@ -129,7 +129,7 @@ Collect perf stats by passing arguments:
 ./run-perf.sh -a getObject,putObject -t 10
 ```
 Above command indicates to collect perf stats for 10 times of getObject and putObject.
-(`./run-perf.sh` builds the jar and runs `java -jar s3compatapi/target/snowflake-s3compat-api-tests-1.0-SNAPSHOT.jar` from the `s3compatapi` folder.)
+(`./run-perf.sh` builds the jar and runs `java -jar target/snowflake-s3compat-api-tests-1.0-SNAPSHOT.jar` from the `s3compatapi` folder.)
 
 Visualize the performance stats
 -------------------------------
