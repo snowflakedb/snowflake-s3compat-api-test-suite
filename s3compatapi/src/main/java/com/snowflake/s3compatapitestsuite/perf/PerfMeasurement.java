@@ -354,6 +354,10 @@ public class PerfMeasurement {
                     return func_name;
                 }
             }
+            // Name used by earlier versions of the suite.
+            if ("getBucketLocation".equalsIgnoreCase(func)) {
+                return GET_BUCKET_REGION;
+            }
             return null;
         }
         public String getName() {

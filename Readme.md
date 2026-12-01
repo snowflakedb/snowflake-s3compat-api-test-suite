@@ -157,6 +157,14 @@ copyObject
 generatePresignedUrl
 ```
 
+## Changes from the previous version
+The suite now uses the AWS SDK for Java v2 instead of v1. If you used an earlier version:
+1. The `getBucketLocation` test is replaced by `getBucketRegion`, which looks up the region with HEAD bucket (see Troubleshooting item 1). Run it with `-Dtest=S3CompatApiTest#getBucketRegion`.
+2. The perf API `getBucketLocation` is now `getBucketRegion`. `-a getBucketLocation` still works and measures `getBucketRegion`.
+3. The 5GB upload is no longer part of the `putObject` test. It is its own test, `putObjectUpTo5GB`, which runs in a full run and can be skipped with `./run-tests.sh --skip-large`.
+4. The spf4j UI is only built with the `perf-ui` profile: `mvn -Pperf-ui clean install -DskipTests` (see "Build from Source Code").
+5. Code that builds on the suite's Java classes needs updating. The `S3CompatStorageClient` constructors, the `StorageClient` interface and the result types no longer use AWS SDK v1 classes. For example, credentials are passed as `S3CompatCredentials`, and versions are listed as `VersionSummary`.
+
 ## Public documentation
 If all of your APIs pass the tests in this repo, please refer to our public documentations about using this feature on Snowflake deployments.
 
