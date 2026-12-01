@@ -174,14 +174,6 @@ public class S3CompatStorageClient implements StorageClient {
         return new S3CompatApiException(ex.statusCode(), errorCode, ex.getMessage(), ex);
     }
 
-    /**
-     * True when the status of a HEAD bucket error means that the request was signed with, or sent to, the wrong region: a
-     * 400 or a redirect. Other errors, such as a 403 or a 404, carry no region to recover.
-     */
-    private static boolean isWrongRegionError(S3Exception ex) {
-        return ex.statusCode() == 400 || ex.statusCode() == 301 || ex.statusCode() == 307;
-    }
-
     /** The region in the x-amz-bucket-region header of an error response, or else in its Location (redirect) header. */
     private static @Nullable String regionFromErrorHeaders(S3Exception ex) {
         if (ex.awsErrorDetails() == null || ex.awsErrorDetails().sdkHttpResponse() == null) {
@@ -286,28 +278,101 @@ public class S3CompatStorageClient implements StorageClient {
         return numDeleted;
     }
 
+    /**
+     * Finds the region of a bucket, in this order:
+     * <ol>
+     *   <li>HEAD bucket: its bucket region (an empty region or "US" is us-east-1);</li>
+     *   <li>if HEAD bucket fails, the region in the x-amz-bucket-region header of the error, or else the region of the
+     *       endpoint in its Location header;</li>
+     *   <li>without such a header, the status of the HEAD bucket error decides: 400 with the error code InvalidBucketName
+     *       and 404 (the bucket does not exist) fail, 403 and 400 without an error code (a HEAD response has no body)
+     *       go on with the next step, any other status fails;</li>
+     *   <li>GET object of a dummy key: a success, a 403 or a 404 means that the bucket is in the region this client is
+     *       signed with; a 301 reports the region in the headers of the error; a 400 reports it in the error message
+     *       ("expecting 'us-west-2'"); anything else fails.</li>
+     * </ol>
+     * A failure is reported with the status and error code of the response that caused it.
+     */
     @Override
     public String getBucketRegionThroughMetadata(String bucketName) {
+        return timed(PerfMeasurement.FUNC_NAME.GET_BUCKET_REGION, () -> lookupBucketRegion(bucketName)).toLowerCase(Locale.ROOT);
+    }
+
+    private String lookupBucketRegion(String bucketName) {
         try {
-            HeadBucketResponse response = timed(PerfMeasurement.FUNC_NAME.GET_BUCKET_REGION,
-                    () -> this.s3Client.headBucket(HeadBucketRequest.builder().bucket(bucketName).build()));
-            String region = response.bucketRegion();
+            String region = this.s3Client.headBucket(HeadBucketRequest.builder().bucket(bucketName).build()).bucketRegion();
             if (region == null || region.isEmpty() || "US".equals(region)) {
                 // For backward compatibility reasons, AWS reports an empty region or "US" for us-east-1.
-                return "us-east-1";
+                region = "us-east-1";
             }
-            return region.toLowerCase(Locale.ROOT);
-        } catch (S3Exception ex) {
-            // A request rejected for its region still tells the region of the bucket: in the x-amz-bucket-region
-            // header of the response, or else in its Location header.
-            if (isWrongRegionError(ex)) {
-                String correctRegion = regionFromErrorHeaders(ex);
-                if (correctRegion != null) {
-                    return correctRegion.toLowerCase(Locale.ROOT);
-                }
+            logger.debug("region lookup {}: HEAD bucket succeeded, region {}", bucketName, region);
+            return region;
+        } catch (S3Exception headEx) {
+            String region = regionFromErrorHeaders(headEx);
+            logger.debug("region lookup {}: HEAD bucket failed with status {}, region from headers {}", bucketName, headEx.statusCode(), region);
+            if (region != null) {
+                return region;
             }
-            throw toApiException(ex);
+            String errorCode = headEx.awsErrorDetails() == null ? null : headEx.awsErrorDetails().errorCode();
+            boolean noErrorCode = errorCode == null || errorCode.isEmpty();
+            if (!(headEx.statusCode() == 403 || (headEx.statusCode() == 400 && noErrorCode))) {
+                // An invalid bucket name (400), a bucket that does not exist (404), or an unexpected error.
+                throw toApiException(headEx);
+            }
         }
+        // The HEAD request does not tell: a GET object of a dummy key does, with an error of the region it is signed with.
+        try {
+            this.s3Client.getObject(GetObjectRequest.builder().bucket(bucketName).key("prefix/dummy").build()).abort();
+            logger.debug("region lookup {}: GET object succeeded, signing region {}", bucketName, this.region);
+            return this.region;
+        } catch (S3Exception getEx) {
+            logger.debug("region lookup {}: GET object failed with status {} code {} message {}", bucketName, getEx.statusCode(),
+                    getEx.awsErrorDetails() == null ? null : getEx.awsErrorDetails().errorCode(),
+                    getEx.awsErrorDetails() == null ? null : getEx.awsErrorDetails().errorMessage());
+            switch (getEx.statusCode()) {
+                case 403:
+                case 404:
+                    // The bucket is in the region of this client, but there is no access or the dummy key does not exist.
+                    return this.region;
+                case 301: {
+                    String region = regionFromErrorHeaders(getEx);
+                    if (region != null) {
+                        return region;
+                    }
+                    break;
+                }
+                case 400: {
+                    String region = regionFromErrorMessage(getEx);
+                    if (region != null) {
+                        return region;
+                    }
+                    break;
+                }
+                default:
+                    break;
+            }
+            throw toApiException(getEx);
+        }
+    }
+
+    /** The region an error message asks for: "... expecting 'us-west-2'" or "... expecting ap-tokyo-1; ...". */
+    private static @Nullable String regionFromErrorMessage(S3Exception ex) {
+        String message = ex.awsErrorDetails() == null ? null : ex.awsErrorDetails().errorMessage();
+        if (message == null || !message.contains("expecting")) {
+            return null;
+        }
+        String[] parts = message.split("expecting");
+        if (parts.length < 2) {
+            return null;
+        }
+        String regionPart = parts[1].trim();
+        if (regionPart.startsWith("'")) {
+            int start = regionPart.indexOf("'") + 1;
+            int end = regionPart.indexOf("'", start);
+            return end > start ? regionPart.substring(start, end) : null;
+        }
+        int end = regionPart.indexOf(';');
+        return end > 0 ? regionPart.substring(0, end).trim() : null;
     }
 
     @Override

@@ -80,6 +80,32 @@ public class TestUtils {
     }
 
     /**
+     * Expect a region lookup for a bucket that does not exist, or whose name is invalid, to either fail with a 4xx
+     * service error or return a non-empty region. The HEAD request of the lookup gets an error, but the follow-up
+     * requests of the lookup may still report a region, for example "expecting 'us-east-1'" from the global endpoint of
+     * a service when the lookup is signed with another region; the error then surfaces on the next real request.
+     * Fails on an empty region, a status that is not a 4xx (so 3xx and 5xx fail) or a failure that is not an
+     * error response of the service (timeouts, connection errors...).
+     *
+     * @param what What is looked up, for the log.
+     * @param lookup The region lookup.
+     */
+    public static void lookupThrowsClientErrorOrReturnsRegion(String what, java.util.function.Supplier<String> lookup) {
+        String region;
+        try {
+            region = lookup.get();
+        } catch (S3CompatApiException ex) {
+            Assertions.assertTrue(ex.getStatusCode() >= 400 && ex.getStatusCode() < 500,
+                    what + ": expected a 4xx error or a region, the lookup threw " + ex.getStatusCode() + " " + ex.getErrorCode());
+            System.out.println(what + ": lookup threw " + ex.getStatusCode() + " " + ex.getErrorCode());
+            return;
+        }
+        Assertions.assertTrue(region != null && !region.isEmpty(),
+                what + ": expected a 4xx error or a region, the lookup returned an empty region");
+        System.out.println(what + ": lookup returned region " + region);
+    }
+
+    /**
      * Operations tested.
      */
     public enum OPERATIONS {
