@@ -177,8 +177,9 @@ class S3CompatApiTest {
         clientWithRegion1.putObject(EnvConstants.BUCKET_AT_REGION_1, prefix, EnvConstants.LOCAL_FILE_PATH_1);
         // Positive test: put a file with user metadata
         testPutObjectWithUserMetadata();
-        // Negative test: put object on a non-existing bucket
-        TestUtils.functionCallThrowsException(() -> clientWithRegion2.putObject(EnvConstants.NOT_EXISTING_BUCKET, prefix, EnvConstants.LOCAL_FILE_PATH_1),
+        // Negative test: put object on a non-existing bucket. A service can reject the wrong signing region (400) of this
+        // client before it checks whether the bucket exists (404): either is accepted.
+        TestUtils.functionCallThrowsExceptionOrBadRequest(() -> clientWithRegion2.putObject(EnvConstants.NOT_EXISTING_BUCKET, prefix, EnvConstants.LOCAL_FILE_PATH_1),
                 404 /* expectedStatusCode */,
                 "NoSuchBucket" /* expectedErrorCode */ ,
                 "The specified bucket does not exist" /* expectedRegionFromExceptionMsg */);

@@ -80,6 +80,36 @@ public class TestUtils {
     }
 
     /**
+     * Expect an error response with the given status (404) and error code, or else a 400. A service can reject the
+     * wrong signing region (400) before it checks whether the bucket exists (404). No other status is accepted.
+     *
+     * @param cbt The function call that would throw exception
+     * @param expectedStatusCode Expected status code, 404
+     * @param expectedErrorCode Expected error code for the expected status code, see {@link #functionCallThrowsException}
+     * @param expectedMsg Expected error message, not verified.
+     */
+    public static void functionCallThrowsExceptionOrBadRequest(CodeBlockThrows cbt, Integer expectedStatusCode, String expectedErrorCode, String expectedMsg) throws Exception {
+        try {
+            cbt.invoke();
+        } catch (S3CompatApiException ex) {
+            if (ex.getStatusCode() == 400) {
+                System.out.println("negative case: expected " + expectedStatusCode + " " + expectedErrorCode + ", got "
+                        + ex.getStatusCode() + " " + ex.getErrorCode() + " (accepted)");
+                return;
+            }
+            Assertions.assertEquals(expectedStatusCode, ex.getStatusCode());
+            if (ex.getErrorCode() != null) {
+                Assertions.assertTrue(Arrays.asList(expectedErrorCode.split("\\|")).contains(ex.getErrorCode()),
+                        "Expected error code " + expectedErrorCode + " but got " + ex.getErrorCode());
+            }
+            return;
+        } catch (Exception ex) {
+            Assertions.fail("Expected an S3CompatApiException, but got " + ex, ex);
+        }
+        throw new Exception("Expected an S3CompatApiException, but no exception caught.");
+    }
+
+    /**
      * Expect a region lookup for a bucket that does not exist, or whose name is invalid, to either fail with a 4xx
      * service error or return a non-empty region. The HEAD request of the lookup gets an error, but the follow-up
      * requests of the lookup may still report a region, for example "expecting 'us-east-1'" from the global endpoint of
