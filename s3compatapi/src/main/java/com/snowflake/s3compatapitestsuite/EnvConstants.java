@@ -52,7 +52,6 @@ public class EnvConstants {
      *                             (and removes) those objects itself.
      *  PAGE_LISTING_TOTAL_SIZE    The total size of objects on the above prefix: PREFIX_FOR_PAGE_LISTING.
      *                             Required when PREFIX_FOR_PAGE_LISTING is provided.
-     *  PATH_STYLE_ACCESS          true to use path style access, default false (virtual host style).
      * *************************************************************************************************
      */
     /**
@@ -98,10 +97,6 @@ public class EnvConstants {
      * The total number of files under prefix {@value  PREFIX_FOR_PAGE_LISTING_AT_REG_1}, it must > 1000
      */
     public static int PAGE_LISTING_TOTAL_SIZE = 0;
-    /**
-     * Use path style access instead of virtual host style access.
-     */
-    public static boolean PATH_STYLE_ACCESS = false;
 
     /**
      * Environment variables.
@@ -132,7 +127,6 @@ public class EnvConstants {
         } else {
             PAGE_LISTING_TOTAL_SIZE = Integer.parseInt(getConstantValue(CliOptions.S3COMPAT_OPTIONS.PAGE_LISTING_TOTAL_SIZE, options));
         }
-        PATH_STYLE_ACCESS = Boolean.parseBoolean(getOptionalValue(CliOptions.S3COMPAT_OPTIONS.PATH_STYLE_ACCESS, options));
     }
 
     /**

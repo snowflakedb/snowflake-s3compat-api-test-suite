@@ -73,7 +73,7 @@ import java.util.stream.Collectors;
  *
  * <p>The client is configured as follows:
  * <ul>
- *   <li>the endpoint is overridden and virtual host style access is used unless path style is requested;</li>
+ *   <li>the endpoint is overridden;</li>
  *   <li>the region is the configured one, or picked by {@link com.snowflake.s3compatapitestsuite.compatapi.RegionResolver} when unknown;</li>
  *   <li>static credentials, or anonymous credentials when none are given;</li>
  *   <li>request checksums are only calculated, and response checksums only validated, when required
@@ -98,7 +98,6 @@ public class S3CompatStorageClient implements StorageClient {
 
     private final @Nullable S3CompatCredentials credentials;
     private final String endpoint;
-    private final boolean pathStyleAccess;
     private String region;
     private S3Client s3Client;
     private boolean measurementPerformance = false;
@@ -110,27 +109,24 @@ public class S3CompatStorageClient implements StorageClient {
      * @param region The region the client targeting. A null or unknown region is resolved from the endpoint,
      *               see {@link RegionResolver}.
      * @param endpoint Endpoint the client would make requests to.
-     * @param pathStyleAccess Use path style access instead of virtual host style access.
      */
     public S3CompatStorageClient(
             @Nullable S3CompatCredentials credentials,
             @Nullable String region,
-            String endpoint,
-            boolean pathStyleAccess) {
+            String endpoint) {
         this.credentials = credentials;
         this.endpoint = endpoint;
-        this.pathStyleAccess = pathStyleAccess;
         this.region = RegionResolver.resolve(region, endpoint);
         this.s3Client = createS3Client();
     }
 
     /**
-     * Constructor for a client of the endpoint and addressing style from {@link EnvConstants}.
+     * Constructor for a client of the endpoint from {@link EnvConstants}.
      * @param credentials Static credentials, null for anonymous requests.
      * @param region The region the client targeting, null for the default region ("auto" for Cloudflare R2 endpoints, "us-west-2" otherwise).
      */
     public S3CompatStorageClient(@Nullable S3CompatCredentials credentials, @Nullable String region) {
-        this(credentials, region, EnvConstants.ENDPOINT, EnvConstants.PATH_STYLE_ACCESS);
+        this(credentials, region, EnvConstants.ENDPOINT);
     }
 
     private AwsCredentialsProvider credentialsProvider() {
@@ -141,7 +137,7 @@ public class S3CompatStorageClient implements StorageClient {
     }
 
     private S3Configuration serviceConfiguration() {
-        return S3Configuration.builder().pathStyleAccessEnabled(pathStyleAccess).build();
+        return S3Configuration.builder().pathStyleAccessEnabled(false).build();
     }
 
     private S3Client createS3Client() {

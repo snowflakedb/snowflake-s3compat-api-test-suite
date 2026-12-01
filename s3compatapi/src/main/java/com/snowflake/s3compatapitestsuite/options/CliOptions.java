@@ -53,8 +53,7 @@ public class CliOptions {
         REGION_2(new Option("REGION_2", true, "region for the second bucket")),
         BUCKET_EXISTS_BUT_NOT_ACCESSIBLE (new Option("NOT_ACCESSIBLE_BUCKET", true, "a bucket that is not accessible by the provided keys, in region1")),
         PREFIX_FOR_PAGE_LISTING(new Option("PREFIX_FOR_PAGE_LISTING", true, "the prefix for testing page listing")),
-        PAGE_LISTING_TOTAL_SIZE(new Option("PAGE_LISTING_TOTAL_SIZE", true, "page listing total size")),
-        PATH_STYLE_ACCESS(new Option("PATH_STYLE_ACCESS", true, "true to use path style instead of virtual host style access (default false)"));
+        PAGE_LISTING_TOTAL_SIZE(new Option("PAGE_LISTING_TOTAL_SIZE", true, "page listing total size"));
 
         private final Option op;
         S3COMPAT_OPTIONS(Option op) {

@@ -30,7 +30,6 @@ The suite talks to your service with the AWS SDK for Java v2:
 | | |
 |---|---|
 | Endpoint | `END_POINT`, https unless a scheme is given |
-| Addressing | Virtual host style, path style with `PATH_STYLE_ACCESS=true` |
 | Signing | SigV4 |
 | Region | `REGION_1`. If blank or unknown (for example `unknown`), `auto` for Cloudflare R2 endpoints (`*.r2.cloudflarestorage.com`) and `us-west-2` for every other endpoint. The region of a bucket is looked up as described in Troubleshooting item 1. |
 | Credentials | Static credentials; anonymous requests when none are given |
@@ -73,7 +72,6 @@ Variables needed for running tests
        NOT_ACCESSIBLE_BUCKET      A bucket that is not accessible by the provided keys, at REGION_1. The tests on such a bucket are skipped if it is not provided.
        PREFIX_FOR_PAGE_LISTING    The prefix for testing listing large num of objects, at BUCKET_NAME_1, it needs to have over 1000 objects. If not provided, the tests create the objects under a new prefix and remove them at the end.
        PAGE_LISTING_TOTAL_SIZE    The total size of objects on the above prefix: PREFIX_FOR_PAGE_LISTING. Required when PREFIX_FOR_PAGE_LISTING is provided.
-       PATH_STYLE_ACCESS          true to use path style instead of virtual host style access. Default: false.
 ```
 example to set environment variables:
 ```bash
