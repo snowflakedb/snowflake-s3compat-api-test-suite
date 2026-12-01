@@ -16,6 +16,10 @@ export END_POINT=<your s3 compatible endpoint, eg: s3.example.com>
 export BUCKET_NAME_1=<a bucket to test with>
 export S3COMPAT_ACCESS_KEY=<access key>
 export S3COMPAT_SECRET_KEY=<secret key>
+export REGION_2=<a region that is different than the region of the bucket>
+export NOT_ACCESSIBLE_BUCKET=<a bucket that is not accessible by the keys>
+export PREFIX_FOR_PAGE_LISTING=<a prefix of the bucket with over 1000 objects>
+export PAGE_LISTING_TOTAL_SIZE=<the number of objects under that prefix>
 # Optional, see "Variables needed for running tests" below.
 # export REGION_1=<region of the bucket>
 
@@ -68,10 +72,10 @@ Variables needed for running tests
        S3COMPAT_ACCESS_KEY        (required) Access key to used to acess to the above bucket.
        S3COMPAT_SECRET_KEY        (required) Secret key to used to access to the above bucket.
        REGION_1                   Region for the above bucket, like us-east-1. If not provided, or unknown, the default region is used: "auto" for Cloudflare R2 endpoints, "us-west-2" otherwise. Set REGION_1 explicitly for other services.
-       REGION_2                   Region that is different than REGION_1, like us-west-2. Default: us-east-1 (us-west-2 if REGION_1 is us-east-1).
-       NOT_ACCESSIBLE_BUCKET      A bucket that is not accessible by the provided keys, at REGION_1. The tests on such a bucket are skipped if it is not provided.
-       PREFIX_FOR_PAGE_LISTING    The prefix for testing listing large num of objects, at BUCKET_NAME_1, it needs to have over 1000 objects. If not provided, the tests create the objects under a new prefix and remove them at the end.
-       PAGE_LISTING_TOTAL_SIZE    The total size of objects on the above prefix: PREFIX_FOR_PAGE_LISTING. Required when PREFIX_FOR_PAGE_LISTING is provided.
+       REGION_2                   (required) Region that is different than REGION_1, like us-west-2.
+       NOT_ACCESSIBLE_BUCKET      (required) A bucket that is not accessible by the provided keys, at REGION_1.
+       PREFIX_FOR_PAGE_LISTING    (required) The prefix for testing listing large num of objects, at BUCKET_NAME_1, it needs to have over 1000 objects. The tests only read it.
+       PAGE_LISTING_TOTAL_SIZE    (required) The total size of objects on the above prefix: PREFIX_FOR_PAGE_LISTING.
 ```
 example to set environment variables:
 ```bash

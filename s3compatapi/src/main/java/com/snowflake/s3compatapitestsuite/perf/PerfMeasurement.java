@@ -7,7 +7,6 @@ import com.google.common.base.Strings;
 import com.snowflake.s3compatapitestsuite.EnvConstants;
 import com.snowflake.s3compatapitestsuite.compatapi.DeleteRemoteObjectSpec;
 import com.snowflake.s3compatapitestsuite.compatapi.ObjectSummary;
-import com.snowflake.s3compatapitestsuite.compatapi.PageListingFixture;
 import com.snowflake.s3compatapitestsuite.compatapi.PutResult;
 import com.snowflake.s3compatapitestsuite.compatapi.S3CompatCredentials;
 import com.snowflake.s3compatapitestsuite.compatapi.StorageClient;
@@ -249,12 +248,9 @@ public class PerfMeasurement {
     }
     private void measureListLargeNumObjects(int times) {
         clientWithRegion1.setPerfMeasurement(FUNC_NAME.LIST_LARGE_NUM_OBJECTS);
-        clientWithRegion1.setMeasurementPerformance(false);
-        try (PageListingFixture fixture = PageListingFixture.prepare(clientWithRegion1)) {
-            clientWithRegion1.setMeasurementPerformance(true);
-            for (int i = 0; i < times; i++) {
-                clientWithRegion1.listObjectsV2(bucketName, fixture.getPrefix(), null, FUNC_NAME.LIST_LARGE_NUM_OBJECTS);
-            }
+        String testPrefix = EnvConstants.PREFIX_FOR_PAGE_LISTING_AT_REG_1;
+        for (int i = 0; i < times; i++) {
+            clientWithRegion1.listObjectsV2(bucketName, testPrefix, null, FUNC_NAME.LIST_LARGE_NUM_OBJECTS);
         }
     }
     private void putLargeSizeObject() {

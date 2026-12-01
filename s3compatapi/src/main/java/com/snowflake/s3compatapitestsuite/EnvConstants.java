@@ -43,15 +43,10 @@ public class EnvConstants {
      *  S3COMPAT_SECRET_KEY        (required) Secret key to used to authenticate the request to above bucket.
      *  REGION_1                   Region for the first bucket, like us-east-1. When blank or unknown, it is
      *                             derived from the end point: "auto" for Cloudflare R2, "us-west-2" otherwise.
-     *  REGION_2                   Region that is different than REGION_1, like us-west-2. Defaults to
-     *                             "us-east-1" ("us-west-2" if REGION_1 is us-east-1).
-     *  NOT_ACCESSIBLE_BUCKET      A bucket that is not accessible by the provided keys, at REGION_1. The
-     *                             negative tests for it are skipped when it is not provided.
-     *  PREFIX_FOR_PAGE_LISTING    The prefix for testing listing large num of objects, at BUCKET_NAME_1, it
-     *                             needs to have over 1000 objects. When not provided, the test suite creates
-     *                             (and removes) those objects itself.
-     *  PAGE_LISTING_TOTAL_SIZE    The total size of objects on the above prefix: PREFIX_FOR_PAGE_LISTING.
-     *                             Required when PREFIX_FOR_PAGE_LISTING is provided.
+     *  REGION_2                   (required) Region that is different than REGION_1, like us-west-2.
+     *  NOT_ACCESSIBLE_BUCKET      (required) A bucket that is not accessible by the provided keys, at REGION_1.
+     *  PREFIX_FOR_PAGE_LISTING    (required) The prefix for testing listing large num of objects, at BUCKET_NAME_1, it needs to have over 1000 objects.
+     *  PAGE_LISTING_TOTAL_SIZE    (required) The total size of objects on the above prefix: PREFIX_FOR_PAGE_LISTING.
      * *************************************************************************************************
      */
     /**
@@ -85,12 +80,10 @@ public class EnvConstants {
     public static String SECRET_KEY = "";
     /**
      * A bucket locates at region {@value  REGION_1} but the provided credentials do not have access to.
-     * Empty if not provided.
      */
     public static String BUCKET_EXISTS_BUT_NOT_ACCESSIBLE = "";
     /**
      * A prefix under bucket {@value  BUCKET_AT_REGION_1} which should contain over 1000 files, this is for page listing tests.
-     * Empty if not provided, then the page listing test creates the files itself.
      */
     public static String PREFIX_FOR_PAGE_LISTING_AT_REG_1 = "";
     /**
@@ -115,18 +108,10 @@ public class EnvConstants {
         String region1 = getOptionalValue(CliOptions.S3COMPAT_OPTIONS.REGION_1, options);
         REGION_1_SPECIFIED = !RegionResolver.isUnknown(region1);
         REGION_1 = RegionResolver.resolve(region1, ENDPOINT).toLowerCase();
-        String region2 = getOptionalValue(CliOptions.S3COMPAT_OPTIONS.REGION_2, options);
-        if (RegionResolver.isUnknown(region2)) {
-            region2 = "us-east-1".equals(REGION_1) ? "us-west-2" : "us-east-1";
-        }
-        REGION_2 = region2.toLowerCase();
-        BUCKET_EXISTS_BUT_NOT_ACCESSIBLE = getOptionalValue(CliOptions.S3COMPAT_OPTIONS.BUCKET_EXISTS_BUT_NOT_ACCESSIBLE, options);
-        PREFIX_FOR_PAGE_LISTING_AT_REG_1 = getOptionalValue(CliOptions.S3COMPAT_OPTIONS.PREFIX_FOR_PAGE_LISTING, options);
-        if (PREFIX_FOR_PAGE_LISTING_AT_REG_1.isEmpty()) {
-            PAGE_LISTING_TOTAL_SIZE = 0;
-        } else {
-            PAGE_LISTING_TOTAL_SIZE = Integer.parseInt(getConstantValue(CliOptions.S3COMPAT_OPTIONS.PAGE_LISTING_TOTAL_SIZE, options));
-        }
+        REGION_2 = getConstantValue(CliOptions.S3COMPAT_OPTIONS.REGION_2, options).toLowerCase();
+        BUCKET_EXISTS_BUT_NOT_ACCESSIBLE = getConstantValue(CliOptions.S3COMPAT_OPTIONS.BUCKET_EXISTS_BUT_NOT_ACCESSIBLE, options);
+        PREFIX_FOR_PAGE_LISTING_AT_REG_1 = getConstantValue(CliOptions.S3COMPAT_OPTIONS.PREFIX_FOR_PAGE_LISTING, options);
+        PAGE_LISTING_TOTAL_SIZE = Integer.parseInt(getConstantValue(CliOptions.S3COMPAT_OPTIONS.PAGE_LISTING_TOTAL_SIZE, options));
     }
 
     /**

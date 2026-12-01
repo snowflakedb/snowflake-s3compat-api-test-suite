@@ -36,17 +36,13 @@ class S3CompatApiTest {
     private static StorageClient clientWithNoCredentials;
     /** Valid credentials. */
     private static S3CompatCredentials credentials;
-    /** Objects for the page listing tests, created on first use. */
-    private static PageListingFixture pageListingFixture;
-    /** The client that created the page listing objects, it outlives the clients of the single tests. */
-    private static StorageClient pageListingClient;
     /** A prefix will be updated for each test. */
     private static String prefix = "";
     @BeforeEach
     public void setupBase() throws RuntimeException{
         EnvConstants.setUpParameterValues();
         credentials = new S3CompatCredentials(EnvConstants.ACCESS_KEY, EnvConstants.SECRET_KEY);
-        S3CompatCredentials wrongKeyId = new S3CompatCredentials(nonExistingAccessKeyId(credentials.getAccessKey()), credentials.getSecretKey());
+        S3CompatCredentials wrongKeyId = new S3CompatCredentials("invalid_access_key_id", credentials.getSecretKey());
         S3CompatCredentials wrongSecret = new S3CompatCredentials(credentials.getAccessKey(), "invalid_key_id");
         clientWithRegion1 = new S3CompatStorageClient(credentials, EnvConstants.REGION_1);
         clientWithRegion2 = new S3CompatStorageClient(credentials, EnvConstants.REGION_2);
@@ -54,24 +50,6 @@ class S3CompatApiTest {
         clientWithInvalidKeyId = new S3CompatStorageClient(wrongKeyId, EnvConstants.REGION_1);
         clientWithInvalidSecret = new S3CompatStorageClient(wrongSecret, EnvConstants.REGION_1);
         clientWithNoCredentials = new S3CompatStorageClient(null, EnvConstants.REGION_1);
-    }
-    /**
-     * An access key id that does not exist but looks like a real one (same length and characters), as some
-     * services validate the format of the access key id before looking it up.
-     */
-    static String nonExistingAccessKeyId(String accessKeyId) {
-        char last = accessKeyId.charAt(accessKeyId.length() - 1);
-        char other;
-        if (Character.isDigit(last)) {
-            other = (char) ('0' + (last - '0' + 1) % 10);
-        } else if (Character.isUpperCase(last)) {
-            other = (char) ('A' + (last - 'A' + 1) % 26);
-        } else if (Character.isLowerCase(last)) {
-            other = (char) ('a' + (last - 'a' + 1) % 26);
-        } else {
-            other = 'X';
-        }
-        return accessKeyId.substring(0, accessKeyId.length() - 1) + other;
     }
     @AfterEach
     public void closeClients() {
@@ -84,10 +62,6 @@ class S3CompatApiTest {
     public static void tearDown() {
         // Delete all versions of files that we uploaded to each prefix during each test.
         try (StorageClient client = new S3CompatStorageClient(credentials, EnvConstants.REGION_1)) {
-            if (pageListingFixture != null) {
-                pageListingFixture.close();
-                pageListingClient.close();
-            }
             for (TestUtils.OPERATIONS op : TestUtils.OPERATIONS.values()) {
                 updatePrefixForTestCase(op);
                 deleteAllUnder(client, prefix);
@@ -116,14 +90,6 @@ class S3CompatApiTest {
         for (int from = 0; from < toDeleteList.size(); from += 1000) {
             client.deleteObjects(EnvConstants.BUCKET_AT_REGION_1, toDeleteList.subList(from, Math.min(from + 1000, toDeleteList.size())));
         }
-    }
-    /** The negative tests on a bucket that exists but is not accessible need one, see NOT_ACCESSIBLE_BUCKET. */
-    private static boolean hasNotAccessibleBucket() {
-        if (EnvConstants.BUCKET_EXISTS_BUT_NOT_ACCESSIBLE.isEmpty()) {
-            System.out.println("WARNING: NOT_ACCESSIBLE_BUCKET is not provided, skipping the checks on a bucket that is not accessible.");
-            return false;
-        }
-        return true;
     }
     @Test
     void getBucketRegion() throws Exception {
@@ -155,13 +121,11 @@ class S3CompatApiTest {
         // A 403 (no access to the bucket) does not fail the lookup: the HEAD response carries the region of the bucket, or
         // else the region of the client is returned.
         Assertions.assertEquals(EnvConstants.REGION_1, clientWithInvalidKeyId.getBucketRegionThroughMetadata(EnvConstants.BUCKET_AT_REGION_1));
-        if (hasNotAccessibleBucket()) {
-            // The region of this bucket is not known: only log what the lookup returns.
-            try {
-                System.out.println("Region of the not accessible bucket: " + clientWithRegion1.getBucketRegionThroughMetadata(EnvConstants.BUCKET_EXISTS_BUT_NOT_ACCESSIBLE));
-            } catch (S3CompatApiException e) {
-                System.out.println("Region of the not accessible bucket: lookup failed with " + e.getStatusCode() + " " + e.getErrorCode());
-            }
+        // The region of this bucket is not known: only log what the lookup returns.
+        try {
+            System.out.println("Region of the not accessible bucket: " + clientWithRegion1.getBucketRegionThroughMetadata(EnvConstants.BUCKET_EXISTS_BUT_NOT_ACCESSIBLE));
+        } catch (S3CompatApiException e) {
+            System.out.println("Region of the not accessible bucket: lookup failed with " + e.getStatusCode() + " " + e.getErrorCode());
         }
         // Negative test: invalid bucket name. The HEAD request of the lookup gets an error, but the follow-up GET object
         // can still report a region, for example "expecting 'us-east-1'" from the global endpoint when the lookup is
@@ -194,12 +158,10 @@ class S3CompatApiTest {
                 "SignatureDoesNotMatch" /* expectedErrorCode */,
                 "The request signature we calculated does not match the signature you provided. Check your key and signing method." /* expectedErrorMsg */);
         // Negative test: put object to an existing but not accessible bucket.
-        if (hasNotAccessibleBucket()) {
-            TestUtils.functionCallThrowsAuthException(() -> clientWithRegion1.putObject(EnvConstants.BUCKET_EXISTS_BUT_NOT_ACCESSIBLE, prefix, EnvConstants.LOCAL_FILE_PATH_1),
-                    403 /* expectedStatusCode */,
-                    "AccessDenied" /* expectedErrorCode */,
-                    "Access Denied");
-        }
+        TestUtils.functionCallThrowsAuthException(() -> clientWithRegion1.putObject(EnvConstants.BUCKET_EXISTS_BUT_NOT_ACCESSIBLE, prefix, EnvConstants.LOCAL_FILE_PATH_1),
+                403 /* expectedStatusCode */,
+                "AccessDenied" /* expectedErrorCode */,
+                "Access Denied");
     }
     private void testPutObjectWithUserMetadata() throws IOException {
         updatePrefixForTestCase(TestUtils.OPERATIONS.PUT_OBJECT);
@@ -276,12 +238,10 @@ class S3CompatApiTest {
                 "AccessDenied" /* expectedErrorCode */,
                 "Access Denied");
         // Negative test: get a file at an existing but not accessible bucket.
-        if (hasNotAccessibleBucket()) {
-            TestUtils.functionCallThrowsAuthException(() -> clientWithRegion1.getObject(EnvConstants.BUCKET_EXISTS_BUT_NOT_ACCESSIBLE, filePath),
-                    403 /* expectedStatusCode */,
-                    "AccessDenied" /* expectedErrorCode */,
-                    "Access Denied");
-        }
+        TestUtils.functionCallThrowsAuthException(() -> clientWithRegion1.getObject(EnvConstants.BUCKET_EXISTS_BUT_NOT_ACCESSIBLE, filePath),
+                403 /* expectedStatusCode */,
+                "AccessDenied" /* expectedErrorCode */,
+                "Access Denied");
     }
     @Test
     void getObjectMetadata() throws Exception {
@@ -327,18 +287,14 @@ class S3CompatApiTest {
         testPageListing();
     }
     void testPageListing() {
-        if (pageListingFixture == null) {
-            pageListingClient = new S3CompatStorageClient(credentials, EnvConstants.REGION_1);
-            pageListingFixture = PageListingFixture.prepare(pageListingClient);
-        }
         // page listing, should have more than 1000 files on the location to trigger default page listing
-        if (pageListingFixture.getTotalSize() <= 1000) {
+        if (EnvConstants.PAGE_LISTING_TOTAL_SIZE <= 1000) {
             Assertions.fail("Expect to list over 1000 files.");
         }
-        Assertions.assertEquals(pageListingFixture.getTotalSize(), clientWithRegion1.listObjectsV2(EnvConstants.BUCKET_AT_REGION_1, pageListingFixture.getPrefix(), null /* maxKeys */).size());
+        Assertions.assertEquals(EnvConstants.PAGE_LISTING_TOTAL_SIZE, clientWithRegion1.listObjectsV2(EnvConstants.BUCKET_AT_REGION_1, EnvConstants.PREFIX_FOR_PAGE_LISTING_AT_REG_1, null /* maxKeys */).size());
         // Test list with max keys specified
         int maxKeys = 300;
-        Assertions.assertEquals(pageListingFixture.getTotalSize(), clientWithRegion1.listObjectsV2(EnvConstants.BUCKET_AT_REGION_1, pageListingFixture.getPrefix(), maxKeys).size());
+        Assertions.assertEquals(EnvConstants.PAGE_LISTING_TOTAL_SIZE, clientWithRegion1.listObjectsV2(EnvConstants.BUCKET_AT_REGION_1, EnvConstants.PREFIX_FOR_PAGE_LISTING_AT_REG_1, maxKeys).size());
     }
 
     void listVersions() throws IOException {
