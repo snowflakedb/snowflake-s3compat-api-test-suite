@@ -32,7 +32,7 @@ The suite talks to your service with the AWS SDK for Java v2:
 | Endpoint | `END_POINT`, https unless a scheme is given |
 | Addressing | Virtual host style, path style with `PATH_STYLE_ACCESS=true` |
 | Signing | SigV4 |
-| Region | `REGION_1`. If blank or unknown (for example `unknown`), `auto` for Cloudflare R2 endpoints (`*.r2.cloudflarestorage.com`) and `us-west-2` for every other endpoint. When a request is rejected because of its region, the region of the bucket is found with a HEAD bucket request, or else from the `x-amz-bucket-region` or `Location` header of its error response. |
+| Region | `REGION_1`. If blank or unknown (for example `unknown`), `auto` for Cloudflare R2 endpoints (`*.r2.cloudflarestorage.com`) and `us-west-2` for every other endpoint. The region of a bucket is looked up as described in Troubleshooting item 1. |
 | Credentials | Static credentials; anonymous requests when none are given |
 | Checksums | The SDK default, a CRC checksum on every request (in a chunked body when uploading), is turned off: checksums are only calculated and validated when the API requires it. Many S3 compatible services reject the default. `DeleteObjects` requests carry a `Content-MD5` header. |
 | Uploads | Single `PutObject` request with a known content length (up to 5GB), no multipart upload |
@@ -68,7 +68,7 @@ Variables needed for running tests
        BUCKET_NAME_1              (required) The bucket name for testing, locate at REGION_1. Bucket versioning is optional.
        S3COMPAT_ACCESS_KEY        (required) Access key to used to acess to the above bucket.
        S3COMPAT_SECRET_KEY        (required) Secret key to used to access to the above bucket.
-       REGION_1                   Region for the above bucket, like us-east-1. If not provided, or unknown, it is derived from END_POINT: "auto" for Cloudflare R2, "us-west-2" otherwise. Set REGION_1 explicitly for other services.
+       REGION_1                   Region for the above bucket, like us-east-1. If not provided, or unknown, the default region is used: "auto" for Cloudflare R2 endpoints, "us-west-2" otherwise. Set REGION_1 explicitly for other services.
        REGION_2                   Region that is different than REGION_1, like us-west-2. Default: us-east-1 (us-west-2 if REGION_1 is us-east-1).
        NOT_ACCESSIBLE_BUCKET      A bucket that is not accessible by the provided keys, at REGION_1. The tests on such a bucket are skipped if it is not provided.
        PREFIX_FOR_PAGE_LISTING    The prefix for testing listing large num of objects, at BUCKET_NAME_1, it needs to have over 1000 objects. If not provided, the tests create the objects under a new prefix and remove them at the end.
@@ -145,7 +145,7 @@ Perf data is also stored in .txt file for other processing if necessary.
 ## List of S3Compat APIs
 Below is the list of APIs called in this repo:
 ```
-getBucketRegion (HEAD bucket, region from the x-amz-bucket-region header)
+getBucketRegion (HEAD bucket and its x-amz-bucket-region header, with a GetObject fallback)
 getObject (include read with content range)
 getObjectMetadata
 putObject
@@ -168,12 +168,21 @@ We expect the storage vendors provide S3-compatible APIs, which should work like
 Below are some troubleshooting tips. When your tests fail, please refer to the source code to see what are the test cases.
 1. getBucketRegion tests fail
 
-   We send a HEAD bucket request and read the header "x-amz-bucket-region" of the response to retrieve the region for a bucket, because the region is required for SigV4. A request signed with another region has to be answered with an error response (status 400, or a redirect) that carries the same "x-amz-bucket-region" header (or a "Location" header with the regional endpoint), so that the client can find the right region. If you confirm that your service ignores the region in the SigV4 from the request, then you can ignore the test failures for getBucketRegion. If your service requires SigV4, then your service should support HEAD bucket responding with the "x-amz-bucket-region" header.
+   The region is required for SigV4, so the suite looks up the region of a bucket in this order:
+   1. A HEAD bucket request. The region comes from the "x-amz-bucket-region" header of the response; an empty value or "US" means us-east-1.
+   2. If the HEAD bucket request fails, with any status, the region comes from the "x-amz-bucket-region" header of the error response, or else from its "Location" header (a regional endpoint).
+   3. If the error response has neither header, a 404 or a 400 InvalidBucketName fails the lookup. A 403, or a 400 without an error code, moves on to step 4.
+   4. A GetObject request on a dummy key. A success, 403 or 404 means the signing region is correct. A 301 gives the region from the headers of the error response, and a 400 gives it from the error message, for example "expecting 'us-east-1'".
+
+   So a request signed with another region has to be answered with an error that names the right region, in a header or in the error message.
+   For a bucket that does not exist, or an invalid bucket name, the lookup may fail with a 4xx or return a region. A service can reject the signing region before it checks the bucket, so the error only shows up on the next real request. Both outcomes are accepted, and the test prints which one happened.
+   If you confirm that your service ignores the region in the SigV4 from the request, then you can ignore the test failures for getBucketRegion. If your service requires SigV4, then your service should support HEAD bucket responding with the "x-amz-bucket-region" header.
 2. negative tests fail
 
    For some negative test cases, AWS S3 returns 404 or 403, while your APIs return 400 or other error codes, so your test fails as the error code is different from what the test case expects.
    This should be fine as long as your APIs return reasonable error codes and messages for those negative cases.
    The authentication and authorization negative cases (invalid access key, invalid secret, anonymous request, not accessible bucket, expired or wrongly signed presigned url) accept any 4xx response and print a line like `negative case: expected 403 InvalidAccessKeyId, got 401 Unauthorized (accepted per Readme troubleshooting 2)`; a 2xx, 3xx or 5xx response, or a failure that is not an error response (timeout, connection error), still fails the test.
+   A put to a bucket that does not exist, signed with REGION_2, accepts a 404 or a 400, because a service can reject the signing region before it checks the bucket.
 
 3. Content range response header
 
