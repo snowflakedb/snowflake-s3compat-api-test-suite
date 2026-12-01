@@ -1,5 +1,5 @@
 /**
- * Copyright (c) 2022 Snowflake Inc. All rights reserved.
+ * Copyright (c) 2026 Snowflake Inc. All rights reserved.
  */
 package com.snowflake.s3compatapitestsuite.compatapi;
 
