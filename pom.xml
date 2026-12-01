@@ -11,7 +11,20 @@
 
     <modules>
         <module>s3compatapi</module>
-        <module>spf4jui</module>
     </modules>
+
+    <profiles>
+        <!--
+          Optional: the spf4j UI used to plot the performance stats. Its transitive dependencies are hosted on
+          GitHub Packages, which requires an authenticated ~/.m2/settings.xml, so it is not part of the default build.
+          Enable with: mvn -Pperf-ui install -DskipTests
+        -->
+        <profile>
+            <id>perf-ui</id>
+            <modules>
+                <module>spf4jui</module>
+            </modules>
+        </profile>
+    </profiles>
 
 </project>

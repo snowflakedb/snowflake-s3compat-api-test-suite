@@ -9,7 +9,13 @@ package com.snowflake.s3compatapitestsuite.perf;
 public class PerfStatsApp {
     public static void main(String[] args) {
         Spf4jConfig.initialize();
-        new PerfMeasurement().startPerfMeasurement(args);
+        try {
+            new PerfMeasurement().startPerfMeasurement(args);
+        } catch (Throwable t) {
+            t.printStackTrace();
+            // Exit explicitly, the non daemon threads of the perf recorder would keep the JVM alive.
+            System.exit(1);
+        }
         System.exit(0);
     }
 }

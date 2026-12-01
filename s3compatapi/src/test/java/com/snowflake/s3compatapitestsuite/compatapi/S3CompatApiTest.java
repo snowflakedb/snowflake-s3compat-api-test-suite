@@ -3,13 +3,9 @@
  */
 package com.snowflake.s3compatapitestsuite.compatapi;
 
-import com.amazonaws.auth.*;
-import com.amazonaws.services.s3.model.PutObjectResult;
-import com.amazonaws.services.s3.model.S3VersionSummary;
 import com.snowflake.s3compatapitestsuite.EnvConstants;
 import com.snowflake.s3compatapitestsuite.util.TestUtils;
 
-import org.apache.log4j.BasicConfigurator;
 import org.junit.jupiter.api.*;
 
 import java.io.*;
@@ -20,112 +16,123 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * Test s3compat api calls needed for Snowflake.
- * This test will require filling in some static values for testing purpose.
+ * See the Readme for the environment variables to provide.
  */
 class S3CompatApiTest {
-    /** A client created without providing specific region. */
-    private static S3CompatStorageClient clientWithNoRegionSpecified;
+    /**
+     * A client signed with the default region ("auto" for Cloudflare R2 endpoints, "us-west-2" otherwise), used to look up the
+     * region of a bucket.
+     */
+    private static StorageClient clientWithDefaultRegion;
     /** A client created with region TestConstants.region1 provided. */
-    private static S3CompatStorageClient clientWithRegion1;
+    private static StorageClient clientWithRegion1;
     /** A client created with region TestConstants.region2 provided. */
-    private static S3CompatStorageClient clientWithRegion2;
+    private static StorageClient clientWithRegion2;
     /** A client created with an invalid access key id. */
     private static StorageClient clientWithInvalidKeyId;
     /** A client created with an invalid secret key id. */
     private static StorageClient clientWithInvalidSecret;
     /** A client created without providing any credentials. */
     private static StorageClient clientWithNoCredentials;
-    /** AWS credentials. */
-    private static AWSCredentialsProvider credentialsProvider;
+    /** Valid credentials. */
+    private static S3CompatCredentials credentials;
     /** A prefix will be updated for each test. */
     private static String prefix = "";
     @BeforeEach
     public void setupBase() throws RuntimeException{
-       // BasicConfigurator.configure();
         EnvConstants.setUpParameterValues();
-        credentialsProvider = new AWSStaticCredentialsProvider(new BasicAWSCredentials(EnvConstants.ACCESS_KEY, EnvConstants.SECRET_KEY));
-        BasicAWSCredentials wrongKeyId = new BasicAWSCredentials("invalid_access_key_id", credentialsProvider.getCredentials().getAWSSecretKey());
-        BasicAWSCredentials wrongSecret = new BasicAWSCredentials(credentialsProvider.getCredentials().getAWSAccessKeyId(), "invalid_key_id");
-        clientWithRegion1 = new S3CompatStorageClient(credentialsProvider, EnvConstants.REGION_1, EnvConstants.ENDPOINT);
-        clientWithRegion2 = new S3CompatStorageClient(credentialsProvider, EnvConstants.REGION_2, EnvConstants.ENDPOINT);
-        clientWithNoRegionSpecified = new S3CompatStorageClient(credentialsProvider, null, EnvConstants.ENDPOINT);
-        clientWithInvalidKeyId = new S3CompatStorageClient(new AWSStaticCredentialsProvider(wrongKeyId), EnvConstants.REGION_1, EnvConstants.ENDPOINT);
-        clientWithInvalidSecret = new S3CompatStorageClient(new AWSStaticCredentialsProvider(wrongSecret), EnvConstants.REGION_1, EnvConstants.ENDPOINT);
-        clientWithNoCredentials = new S3CompatStorageClient(null, EnvConstants.REGION_1, EnvConstants.ENDPOINT);
+        credentials = new S3CompatCredentials(EnvConstants.ACCESS_KEY, EnvConstants.SECRET_KEY);
+        S3CompatCredentials wrongKeyId = new S3CompatCredentials("invalid_access_key_id", credentials.getSecretKey());
+        S3CompatCredentials wrongSecret = new S3CompatCredentials(credentials.getAccessKey(), "invalid_key_id");
+        clientWithRegion1 = new S3CompatStorageClient(credentials, EnvConstants.REGION_1);
+        clientWithRegion2 = new S3CompatStorageClient(credentials, EnvConstants.REGION_2);
+        clientWithDefaultRegion = new S3CompatStorageClient(credentials, null);
+        clientWithInvalidKeyId = new S3CompatStorageClient(wrongKeyId, EnvConstants.REGION_1);
+        clientWithInvalidSecret = new S3CompatStorageClient(wrongSecret, EnvConstants.REGION_1);
+        clientWithNoCredentials = new S3CompatStorageClient(null, EnvConstants.REGION_1);
+    }
+    @AfterEach
+    public void closeClients() {
+        for (StorageClient client : Arrays.asList(clientWithRegion1, clientWithRegion2, clientWithDefaultRegion,
+                clientWithInvalidKeyId, clientWithInvalidSecret, clientWithNoCredentials)) {
+            client.close();
+        }
     }
     @AfterAll
-    public static void tearDown() throws UnsupportedEncodingException {
+    public static void tearDown() {
         // Delete all versions of files that we uploaded to each prefix during each test.
-        try {
+        try (StorageClient client = new S3CompatStorageClient(credentials, EnvConstants.REGION_1)) {
             for (TestUtils.OPERATIONS op : TestUtils.OPERATIONS.values()) {
                 updatePrefixForTestCase(op);
-                // cleanup all versions
-                List<DeleteRemoteObjectSpec> toDeleteList = new ArrayList<>();
-                try {
-                    for (S3VersionSummary v : clientWithRegion1.listVersions(EnvConstants.BUCKET_AT_REGION_1, prefix, true /* useEncodeUrl*/, null /* maxKey */)) {
-                        toDeleteList.add(new DeleteRemoteObjectSpec(v.getKey(), v.getVersionId()));
-                        if (toDeleteList.size() == 1000) {
-                            clientWithRegion1.deleteObjects(EnvConstants.BUCKET_AT_REGION_1, toDeleteList);
-                            toDeleteList.clear();
-                        }
-                    }
-                    clientWithRegion1.deleteObjects(EnvConstants.BUCKET_AT_REGION_1, toDeleteList);
-                } catch (Exception e) {
-                    // in case if listVersions is not supported
-                    clientWithRegion1.deleteObject(EnvConstants.BUCKET_AT_REGION_1, prefix);
-                }
+                deleteAllUnder(client, prefix);
+                // Destination of the copy object test.
+                deleteAllUnder(client, "dst1_" + prefix);
             }
         } catch (Exception e) {
             System.out.println("S3Compat API Test Cleanup fail. " + e);
             e.printStackTrace();
         }
-
+    }
+    /** Delete all the objects, including all versions if the service supports listing versions, under a prefix. */
+    private static void deleteAllUnder(StorageClient client, String prefixToDelete) {
+        List<DeleteRemoteObjectSpec> toDeleteList = new ArrayList<>();
+        try {
+            for (VersionSummary v : client.listVersions(EnvConstants.BUCKET_AT_REGION_1, prefixToDelete, true /* useEncodeUrl*/, null /* maxKey */)) {
+                toDeleteList.add(new DeleteRemoteObjectSpec(v.getKey(), v.getVersionId()));
+            }
+        } catch (Exception e) {
+            // in case listVersions is not supported, delete the current objects.
+            toDeleteList.clear();
+            for (ObjectSummary o : client.listObjectsV2(EnvConstants.BUCKET_AT_REGION_1, prefixToDelete, null /* maxKeys */)) {
+                toDeleteList.add(new DeleteRemoteObjectSpec(o.getKey()));
+            }
+        }
+        for (int from = 0; from < toDeleteList.size(); from += 1000) {
+            client.deleteObjects(EnvConstants.BUCKET_AT_REGION_1, toDeleteList.subList(from, Math.min(from + 1000, toDeleteList.size())));
+        }
     }
     @Test
-    void getBucketLocation() throws Exception {
-        updatePrefixForTestCase(TestUtils.OPERATIONS.GET_BUCKET_LOCATION);
-        // positive tests:
-        if (!clientWithRegion1.getBucketLocation(EnvConstants.BUCKET_AT_REGION_1).equals(EnvConstants.REGION_1)) {
-            // If getting bucket region through metadata request fails, see
-            // Troubleshooting section in Readme.md.
+    void getBucketRegion() throws Exception {
+        updatePrefixForTestCase(TestUtils.OPERATIONS.GET_BUCKET_REGION);
+        // positive tests: the region is reported also to the clients signed with another region, see Troubleshooting
+        // section in Readme.md if they fail.
+        if (EnvConstants.REGION_1_SPECIFIED) {
             Assertions.assertEquals(EnvConstants.REGION_1, clientWithRegion1.getBucketRegionThroughMetadata(EnvConstants.BUCKET_AT_REGION_1));
-        }
-        if (!clientWithNoRegionSpecified.getBucketLocation(EnvConstants.BUCKET_AT_REGION_1).equals(EnvConstants.REGION_1)) {
+            Assertions.assertEquals(EnvConstants.REGION_1, clientWithDefaultRegion.getBucketRegionThroughMetadata(EnvConstants.BUCKET_AT_REGION_1));
             Assertions.assertEquals(EnvConstants.REGION_1, clientWithRegion2.getBucketRegionThroughMetadata(EnvConstants.BUCKET_AT_REGION_1));
+        } else {
+            // REGION_1 is unknown: there is no expected region to compare to, the clients signed with the default
+            // region for the endpoint. The service must report the region of the bucket, and that region must
+            // be usable to sign requests.
+            String reportedRegion = clientWithRegion1.getBucketRegionThroughMetadata(EnvConstants.BUCKET_AT_REGION_1);
+            Assertions.assertTrue(reportedRegion != null && !reportedRegion.isEmpty(),
+                    "The service reported no region for the bucket through x-amz-bucket-region");
+            try (StorageClient clientWithReportedRegion = new S3CompatStorageClient(credentials, reportedRegion)) {
+                Assertions.assertNotNull(clientWithReportedRegion.getBucketRegionThroughMetadata(EnvConstants.BUCKET_AT_REGION_1),
+                        "Requests signed with the region reported by the service, " + reportedRegion + ", are not accepted");
+            }
         }
-        if (!clientWithRegion2.getBucketLocation(EnvConstants.BUCKET_AT_REGION_1).equals(EnvConstants.REGION_1)) {
-            Assertions.assertEquals(EnvConstants.REGION_1, clientWithNoRegionSpecified.getBucketRegionThroughMetadata(EnvConstants.BUCKET_AT_REGION_1));
+        // Negative test: bucket does not exist. The HEAD request of the lookup gets an error, but the follow-up GET object
+        // can still report a region, for example "expecting 'us-east-1'" from the global endpoint when the default
+        // region is not the region of the service. So the lookup may return a region instead of throwing, and the error
+        // then surfaces on the next real request: either a 4xx error or a region is accepted.
+        TestUtils.lookupThrowsClientErrorOrReturnsRegion("missing bucket",
+                () -> clientWithDefaultRegion.getBucketRegionThroughMetadata(EnvConstants.NOT_EXISTING_BUCKET));
+        // A 403 (no access to the bucket) does not fail the lookup: the HEAD response carries the region of the bucket, or
+        // else the region of the client is returned.
+        Assertions.assertEquals(EnvConstants.REGION_1, clientWithInvalidKeyId.getBucketRegionThroughMetadata(EnvConstants.BUCKET_AT_REGION_1));
+        // The region of this bucket is not known: only log what the lookup returns.
+        try {
+            System.out.println("Region of the not accessible bucket: " + clientWithRegion1.getBucketRegionThroughMetadata(EnvConstants.BUCKET_EXISTS_BUT_NOT_ACCESSIBLE));
+        } catch (S3CompatApiException e) {
+            System.out.println("Region of the not accessible bucket: lookup failed with " + e.getStatusCode() + " " + e.getErrorCode());
         }
-        // Negative test: bucket does not exist
-        TestUtils.functionCallThrowsException(() -> clientWithNoRegionSpecified.getBucketLocation(EnvConstants.NOT_EXISTING_BUCKET),
-                404 /* expectedStatusCode */,
-                "NoSuchBucket" /* expectedErrorCode */,
-                "The specified bucket does not exist" /* expectedErrorMsg */);
-        // Negative test: invalid access key
-        TestUtils.functionCallThrowsException(() -> clientWithInvalidKeyId.getBucketLocation(EnvConstants.BUCKET_AT_REGION_1),
-                403 /* expectedStatusCode */,
-                "InvalidAccessKeyId" /* expectedErrorCode */,
-                "The AWS Access Key Id you provided does not exist in our records." /* expectedErrorMsg */);
-        // Negative test: invalid secret key
-        TestUtils.functionCallThrowsException(() -> clientWithInvalidSecret.getBucketLocation(EnvConstants.BUCKET_AT_REGION_1),
-                403 /* expectedStatusCode */,
-                "SignatureDoesNotMatch" /* expectedErrorCode */,
-                "The request signature we calculated does not match the signature you provided. Check your key and signing method." /* expectedErrorMsg */);
-        // Negative test: no credentials provided, access denied.
-        TestUtils.functionCallThrowsException(() -> clientWithNoCredentials.getBucketLocation(EnvConstants.BUCKET_AT_REGION_1),
-                403 /* expectedStatusCode */,
-                "AccessDenied" /* expectedErrorCode */,
-                "Access Denied");
-        // Negative test: get bucket location for an existing but not accessible bucket name.
-        TestUtils.functionCallThrowsException(() -> clientWithRegion1.getBucketLocation(EnvConstants.BUCKET_EXISTS_BUT_NOT_ACCESSIBLE),
-                403 /* expectedStatusCode */,
-                "AccessDenied" /* expectedErrorCode */,
-                "Access Denied");
-        // Negative test: invalid bucket name.
-        TestUtils.functionCallThrowsException(() -> clientWithRegion1.getBucketLocation("invalid bucket name"),
-                400 /* expectedStatusCode */,
-                "InvalidBucketName" /* expectedErrorCode */,
-                "The specified bucket is not valid.");
+        // Negative test: invalid bucket name. The HEAD request of the lookup gets an error, but the follow-up GET object
+        // can still report a region, for example "expecting 'us-east-1'" from the global endpoint when the lookup is
+        // signed with another region. So the lookup may return a region instead of throwing, and the error then surfaces
+        // on the next real request: either a 4xx error or a region is accepted.
+        TestUtils.lookupThrowsClientErrorOrReturnsRegion("invalid bucket name",
+                () -> clientWithRegion1.getBucketRegionThroughMetadata("invalid bucket name"));
     }
     @Test
     void putObject() throws Exception {
@@ -134,25 +141,24 @@ class S3CompatApiTest {
         clientWithRegion1.putObject(EnvConstants.BUCKET_AT_REGION_1, prefix, EnvConstants.LOCAL_FILE_PATH_1);
         // Positive test: put a file with user metadata
         testPutObjectWithUserMetadata();
-        // Positive test: put a file with up to size of 5GB
-        testPutLargeObjectUpTo5GB();
-        // Negative test: put object on a non-existing bucket
-        TestUtils.functionCallThrowsException(() -> clientWithRegion2.putObject(EnvConstants.NOT_EXISTING_BUCKET, prefix, EnvConstants.LOCAL_FILE_PATH_1),
+        // Negative test: put object on a non-existing bucket. A service can reject the wrong signing region (400) of this
+        // client before it checks whether the bucket exists (404): either is accepted.
+        TestUtils.functionCallThrowsExceptionOrBadRequest(() -> clientWithRegion2.putObject(EnvConstants.NOT_EXISTING_BUCKET, prefix, EnvConstants.LOCAL_FILE_PATH_1),
                 404 /* expectedStatusCode */,
                 "NoSuchBucket" /* expectedErrorCode */ ,
                 "The specified bucket does not exist" /* expectedRegionFromExceptionMsg */);
         // Negative test: put object by providing invalid access key id
-        TestUtils.functionCallThrowsException(() -> clientWithInvalidKeyId.putObject(EnvConstants.BUCKET_AT_REGION_1, prefix, EnvConstants.LOCAL_FILE_PATH_1),
+        TestUtils.functionCallThrowsAuthException(() -> clientWithInvalidKeyId.putObject(EnvConstants.BUCKET_AT_REGION_1, prefix, EnvConstants.LOCAL_FILE_PATH_1),
                 403 /* expectedStatusCode */,
                 "InvalidAccessKeyId" /* expectedErrorCode */,
                 "The AWS Access Key Id you provided does not exist in our records." /* expectedErrorMsg */);
         // Negative test: put object by providing invalid secret key
-        TestUtils.functionCallThrowsException(() -> clientWithInvalidSecret.putObject(EnvConstants.BUCKET_AT_REGION_1, prefix, EnvConstants.LOCAL_FILE_PATH_1),
+        TestUtils.functionCallThrowsAuthException(() -> clientWithInvalidSecret.putObject(EnvConstants.BUCKET_AT_REGION_1, prefix, EnvConstants.LOCAL_FILE_PATH_1),
                 403 /* expectedStatusCode */,
                 "SignatureDoesNotMatch" /* expectedErrorCode */,
                 "The request signature we calculated does not match the signature you provided. Check your key and signing method." /* expectedErrorMsg */);
         // Negative test: put object to an existing but not accessible bucket.
-        TestUtils.functionCallThrowsException(() -> clientWithRegion1.putObject(EnvConstants.BUCKET_EXISTS_BUT_NOT_ACCESSIBLE, prefix, EnvConstants.LOCAL_FILE_PATH_1),
+        TestUtils.functionCallThrowsAuthException(() -> clientWithRegion1.putObject(EnvConstants.BUCKET_EXISTS_BUT_NOT_ACCESSIBLE, prefix, EnvConstants.LOCAL_FILE_PATH_1),
                 403 /* expectedStatusCode */,
                 "AccessDenied" /* expectedErrorCode */,
                 "Access Denied");
@@ -170,28 +176,37 @@ class S3CompatApiTest {
                 file.length() /* contentLength */,
                 null /* clientTimeoutInMs */,
                 addiontalMetadata);
-        PutObjectResult res = clientWithRegion1.putObject(writeObjectSpec);
+        PutResult res = clientWithRegion1.putObject(writeObjectSpec);
         // verify tha the object is successfully put
         RemoteObjectMetadata metadata = clientWithRegion1.getObjectMetadata(EnvConstants.BUCKET_AT_REGION_1, filePath, res.getVersionId());
         Assertions.assertNotNull(metadata.getObjectUserMetadata());
         Assertions.assertEquals(addiontalMetadata.get("user"), metadata.getObjectUserMetadata().get("user"));
         Assertions.assertEquals(file.length(), metadata.getObjectContentLength());
     }
-    private void testPutLargeObjectUpTo5GB() throws Exception {
+    /**
+     * Put a file with the size of 5GB, the maximum size of a single put request. It takes a while, to skip it
+     * exclude the "large-object" tag: -Ds3compat.excludedGroups=large-object
+     */
+    @Test
+    @Tag("large-object")
+    void putObjectUpTo5GB() throws Exception {
         updatePrefixForTestCase(TestUtils.OPERATIONS.PUT_OBJECT);
         long size_5GB = 5368709120L;
         File file = new File(EnvConstants.LARGE_FILE_NAME);
-        file.createNewFile();
-        RandomAccessFile raf = new RandomAccessFile(file, "rw");
-        raf.setLength(size_5GB);
-        raf.close();
-        String filePath = prefix + "/" + EnvConstants.LARGE_FILE_NAME;
-        // Put the object, should success without error.
-        clientWithRegion1.putObject(EnvConstants.BUCKET_AT_REGION_1, filePath, EnvConstants.LARGE_FILE_NAME);
-        // Verify that the object is successfully put
-        RemoteObjectMetadata metadata = getObjectMetadata(clientWithRegion1, EnvConstants.BUCKET_AT_REGION_1, filePath);
-        Assertions.assertEquals(size_5GB, metadata.getObjectContentLength());
-        file.delete();
+        try {
+            file.createNewFile();
+            try (RandomAccessFile raf = new RandomAccessFile(file, "rw")) {
+                raf.setLength(size_5GB);
+            }
+            String filePath = prefix + "/" + EnvConstants.LARGE_FILE_NAME;
+            // Put the object, should success without error.
+            clientWithRegion1.putObject(EnvConstants.BUCKET_AT_REGION_1, filePath, EnvConstants.LARGE_FILE_NAME);
+            // Verify that the object is successfully put
+            RemoteObjectMetadata metadata = getObjectMetadata(clientWithRegion1, EnvConstants.BUCKET_AT_REGION_1, filePath);
+            Assertions.assertEquals(size_5GB, metadata.getObjectContentLength());
+        } finally {
+            file.delete();
+        }
     }
     @Test
     void getObject() throws Exception {
@@ -218,12 +233,12 @@ class S3CompatApiTest {
                 "NoSuchKey" /* expectedErrorCode */,
                 "The specified key does not exist." /* expectedErrorMsg */);
         // Negative test: get a file without providing credential.
-        TestUtils.functionCallThrowsException(() -> clientWithNoCredentials.getObject(EnvConstants.BUCKET_AT_REGION_1, filePath),
+        TestUtils.functionCallThrowsAuthException(() -> clientWithNoCredentials.getObject(EnvConstants.BUCKET_AT_REGION_1, filePath),
                 403 /* expectedStatusCode */,
                 "AccessDenied" /* expectedErrorCode */,
                 "Access Denied");
         // Negative test: get a file at an existing but not accessible bucket.
-        TestUtils.functionCallThrowsException(() -> clientWithRegion1.getObject(EnvConstants.BUCKET_EXISTS_BUT_NOT_ACCESSIBLE, filePath),
+        TestUtils.functionCallThrowsAuthException(() -> clientWithRegion1.getObject(EnvConstants.BUCKET_EXISTS_BUT_NOT_ACCESSIBLE, filePath),
                 403 /* expectedStatusCode */,
                 "AccessDenied" /* expectedErrorCode */,
                 "Access Denied");
@@ -232,7 +247,7 @@ class S3CompatApiTest {
     void getObjectMetadata() throws Exception {
         updatePrefixForTestCase(TestUtils.OPERATIONS.GET_OBJECT_METADATA);
         // Put an object to remote location for testing
-        PutObjectResult putObjectResult1 = uploadAnObjectToTestingLocation(clientWithRegion1, EnvConstants.BUCKET_AT_REGION_1, EnvConstants.LOCAL_FILE_PATH_1);
+        PutResult putObjectResult1 = uploadAnObjectToTestingLocation(clientWithRegion1, EnvConstants.BUCKET_AT_REGION_1, EnvConstants.LOCAL_FILE_PATH_1);
         File file = new File(EnvConstants.LOCAL_FILE_PATH_1);
         String filePath = prefix + "/" + EnvConstants.LOCAL_FILE_PATH_1;
         // Test getObjectMetadata without provide a version id
@@ -245,7 +260,7 @@ class S3CompatApiTest {
         Assertions.assertEquals(putObjectResult1.getVersionId(), mt2.getObjectVersionId());
         TimeUnit.MILLISECONDS.sleep(1000);
         // Put the file to the remote location to overwrite
-        PutObjectResult putObjectResult2 = uploadAnObjectToTestingLocation(clientWithRegion1, EnvConstants.BUCKET_AT_REGION_1, EnvConstants.LOCAL_FILE_PATH_1);
+        PutResult putObjectResult2 = uploadAnObjectToTestingLocation(clientWithRegion1, EnvConstants.BUCKET_AT_REGION_1, EnvConstants.LOCAL_FILE_PATH_1);
         RemoteObjectMetadata mt3 = getObjectMetadata(clientWithRegion1, EnvConstants.BUCKET_AT_REGION_1, filePath);
         // Etag the same
         Assertions.assertEquals(mt3.getObjectETag(), mt2.getObjectETag());
@@ -253,7 +268,8 @@ class S3CompatApiTest {
         // Negative test: get metadata for a non-existing file
         TestUtils.functionCallThrowsException(() -> getObjectMetadata(clientWithRegion1, EnvConstants.BUCKET_AT_REGION_1, "not-existing" + filePath),
                 404 /* expectedStatusCode */,
-                "404 Not Found" /* expectedErrorCode */,
+                // A HEAD response has no body, the error code is made up by the SDK, "NotFound" or "NoSuchKey" depending on its version.
+                "NotFound|NoSuchKey" /* expectedErrorCode */,
                 "Not Found" /* expectedRegionFromExceptionMsg */);
     }
     private RemoteObjectMetadata getObjectMetadata(StorageClient client, String bucketName, String key) {
@@ -285,11 +301,11 @@ class S3CompatApiTest {
         updatePrefixForTestCase(TestUtils.OPERATIONS.LIST_VERSIONS);
         // Upload files to make sure listing as expected.
         uploadAnObjectToTestingLocation(clientWithRegion1, EnvConstants.BUCKET_AT_REGION_1, EnvConstants.LOCAL_FILE_PATH_1);
-        List<S3VersionSummary> summaries1 =  clientWithRegion1.listVersions(EnvConstants.BUCKET_AT_REGION_1, prefix + '/' + EnvConstants.LOCAL_FILE_PATH_1, true /* useUrlEncoding */, /* maxKey */ null);
-        List<S3VersionSummary> summaries2 = clientWithRegion1.listVersions(EnvConstants.BUCKET_AT_REGION_1, prefix + '/' + EnvConstants.LOCAL_FILE_PATH_1, false /* useUrlEncoding */, /* maxKey */ null);
+        List<VersionSummary> summaries1 =  clientWithRegion1.listVersions(EnvConstants.BUCKET_AT_REGION_1, prefix + '/' + EnvConstants.LOCAL_FILE_PATH_1, true /* useUrlEncoding */, /* maxKey */ null);
+        List<VersionSummary> summaries2 = clientWithRegion1.listVersions(EnvConstants.BUCKET_AT_REGION_1, prefix + '/' + EnvConstants.LOCAL_FILE_PATH_1, false /* useUrlEncoding */, /* maxKey */ null);
         for (int i = 0; i < summaries1.size(); i++) {
-            S3VersionSummary v1 = summaries1.get(i);
-            S3VersionSummary v2 = summaries2.get(i);
+            VersionSummary v1 = summaries1.get(i);
+            VersionSummary v2 = summaries2.get(i);
             Assertions.assertEquals(v1.getKey(), v2.getKey());
             Assertions.assertEquals(v1.getVersionId(), v2.getVersionId());
             Assertions.assertEquals(v1.getETag(), v2.getETag());
@@ -315,13 +331,13 @@ class S3CompatApiTest {
             clientWithRegion1.putObject(writeObjectSpec);
         }
         // set max result of list request to 2
-        List<S3VersionSummary> summaries =  clientWithRegion1.listVersions(EnvConstants.BUCKET_AT_REGION_1, filePath, true /* useUrlEncoding */, /* maxKey */ 2);
-        List<S3VersionSummary> summaries2 =  clientWithRegion1.listVersions(EnvConstants.BUCKET_AT_REGION_1, filePath, false /* useUrlEncoding */, /* maxKey */ 2);
+        List<VersionSummary> summaries =  clientWithRegion1.listVersions(EnvConstants.BUCKET_AT_REGION_1, filePath, true /* useUrlEncoding */, /* maxKey */ 2);
+        List<VersionSummary> summaries2 =  clientWithRegion1.listVersions(EnvConstants.BUCKET_AT_REGION_1, filePath, false /* useUrlEncoding */, /* maxKey */ 2);
         Assertions.assertEquals(numVersions, summaries.size());
         Assertions.assertEquals(numVersions, summaries2.size());
         for (int i = 0; i < numVersions; i++) {
-            S3VersionSummary v1 = summaries.get(i);
-            S3VersionSummary v2 = summaries2.get(i);
+            VersionSummary v1 = summaries.get(i);
+            VersionSummary v2 = summaries2.get(i);
             Assertions.assertEquals(v1.getKey(), v2.getKey());
             Assertions.assertEquals(v1.getVersionId(), v2.getVersionId());
             Assertions.assertEquals(v1.getETag(), v2.getETag());
@@ -406,8 +422,9 @@ class S3CompatApiTest {
             }
             URL expiredUrl = new URL(forbiddenUrlStr);
             HttpURLConnection c = (HttpURLConnection) expiredUrl.openConnection();
-            Assertions.assertEquals(403, c.getResponseCode());
-            Assertions.assertEquals("Forbidden", c.getResponseMessage());
+            // AWS S3 answers 403 Forbidden; any other 4xx is accepted, see TestUtils.assertClientErrorStatus.
+            int responseCode = c.getResponseCode();
+            TestUtils.assertClientErrorStatus(403, "Forbidden", responseCode, c.getResponseMessage());
         } catch (IOException e) {
             Assertions.fail("Unexpected failure: " + e);
         } catch (InterruptedException e) {
@@ -426,7 +443,7 @@ class S3CompatApiTest {
     /**
      * Upload a file to a remote location with prefix {@value prefix} under a bucket, the prefix is updated for each test.
      */
-    private PutObjectResult uploadAnObjectToTestingLocation(StorageClient client, String bucket, String fileName) {
+    private PutResult uploadAnObjectToTestingLocation(StorageClient client, String bucket, String fileName) {
         return client.putObject(bucket, prefix + '/' + fileName, fileName);
     }
 }

@@ -3,7 +3,6 @@
  */
 package com.snowflake.s3compatapitestsuite.compatapi;
 
-import com.amazonaws.services.s3.model.DeleteObjectsRequest;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -21,7 +20,7 @@ public class DeleteRemoteObjectSpec {
      *
      * @param fileName Name of the object to read. Corresponds to an S3 key.
      */
-    DeleteRemoteObjectSpec(String fileName) {
+    public DeleteRemoteObjectSpec(String fileName) {
         this(fileName, null);
     }
     /**
@@ -43,7 +42,7 @@ public class DeleteRemoteObjectSpec {
      * @return The S3 key of the object of interest.
      */
     @NotNull
-    String getFileName() {
+    public String getFileName() {
         return this.remoteFileName;
     }
     /**
@@ -51,17 +50,9 @@ public class DeleteRemoteObjectSpec {
      *
      * @return The S3 versionId of the object of interest.
      */
-    String getObjectVersionId() {
+    @Nullable
+    public String getObjectVersionId() {
         return this.remoteVersionId;
-    }
-    /**
-     * Converts this object into an S3 KeyVersion object.
-     *
-     * @return The newly constructed KeyVersion object.
-     */
-    @NotNull
-    DeleteObjectsRequest.KeyVersion toS3KeyVersion() {
-        return new DeleteObjectsRequest.KeyVersion(this.getFileName(), this.getObjectVersionId());
     }
     @Override
     public @NotNull String toString() {

@@ -3,15 +3,15 @@
  */
 package com.snowflake.s3compatapitestsuite.perf;
 
-import com.amazonaws.auth.AWSCredentialsProvider;
-import com.amazonaws.auth.AWSStaticCredentialsProvider;
-import com.amazonaws.auth.BasicAWSCredentials;
-import com.amazonaws.services.s3.model.PutObjectResult;
-import com.amazonaws.services.s3.model.S3VersionSummary;
 import com.google.common.base.Strings;
 import com.snowflake.s3compatapitestsuite.EnvConstants;
 import com.snowflake.s3compatapitestsuite.compatapi.DeleteRemoteObjectSpec;
+import com.snowflake.s3compatapitestsuite.compatapi.ObjectSummary;
+import com.snowflake.s3compatapitestsuite.compatapi.PutResult;
+import com.snowflake.s3compatapitestsuite.compatapi.S3CompatCredentials;
+import com.snowflake.s3compatapitestsuite.compatapi.StorageClient;
 import com.snowflake.s3compatapitestsuite.compatapi.S3CompatStorageClient;
+import com.snowflake.s3compatapitestsuite.compatapi.VersionSummary;
 import com.snowflake.s3compatapitestsuite.options.CliParser;
 import org.apache.commons.cli.CommandLine;
 import org.apache.commons.cli.Option;
@@ -29,16 +29,15 @@ import java.util.concurrent.ThreadLocalRandom;
  */
 public class PerfMeasurement {
     /** A client created with region TestConstants.region1 provided. */
-    private static S3CompatStorageClient clientWithRegion1;
+    private static StorageClient clientWithRegion1;
     /** A prefix for running tests. */
     private static final String prefix = EnvConstants.PERFSTAT_PREFIX;
     private static String bucketName ;
     private static String filePath1 = prefix + "/" + EnvConstants.LOCAL_FILE_PATH_1;
-    private static AWSCredentialsProvider credentialsProvider = null;
 
     private static final int default_times = 20;
-    private static PutObjectResult putObjectResult1;
-    private static PutObjectResult putObjectResult2;
+    private static PutResult putObjectResult1;
+    private static PutResult putObjectResult2;
 
     /**
      * Constructor for performance measurement.
@@ -109,8 +108,7 @@ public class PerfMeasurement {
     private void setup() {
         EnvConstants.setUpParameterValues();
         bucketName =  EnvConstants.BUCKET_AT_REGION_1;
-        credentialsProvider = new AWSStaticCredentialsProvider(new BasicAWSCredentials(EnvConstants.ACCESS_KEY, EnvConstants.SECRET_KEY));
-        clientWithRegion1 = new S3CompatStorageClient(credentialsProvider, EnvConstants.REGION_1, EnvConstants.ENDPOINT);
+        clientWithRegion1 = new S3CompatStorageClient(new S3CompatCredentials(EnvConstants.ACCESS_KEY, EnvConstants.SECRET_KEY), EnvConstants.REGION_1);
         // put files in order for testing
         putObjectResult1 = clientWithRegion1.putObject(bucketName, prefix + '/' + EnvConstants.LOCAL_FILE_PATH_1 , EnvConstants.LOCAL_FILE_PATH_1);
         putObjectResult2 = clientWithRegion1.putObject(bucketName, prefix + '/' + EnvConstants.LOCAL_FILE_PATH_2, EnvConstants.LOCAL_FILE_PATH_2);
@@ -120,16 +118,33 @@ public class PerfMeasurement {
     private static void tearDown() {
         clientWithRegion1.setMeasurementPerformance(false);
         try {
-            // cleanup all versions
-            List<DeleteRemoteObjectSpec> toDeleteList = new ArrayList<>();
-            for (S3VersionSummary v : clientWithRegion1.listVersions(bucketName, prefix, true /* useEncodeUrl*/, null /* maxKey */)) {
-                toDeleteList.add(new DeleteRemoteObjectSpec(v.getKey(), v.getVersionId()));
-                if (toDeleteList.size() == 1000) {
-                    clientWithRegion1.deleteObjects(bucketName, toDeleteList);
-                    toDeleteList.clear();
-                }
+            // The copy object measurements write to "dst_" + prefix.
+            for (String prefixToDelete : new String[]{prefix, "dst_" + prefix}) {
+                deleteAllUnder(prefixToDelete);
             }
-            clientWithRegion1.deleteObjects(bucketName, toDeleteList);
+        } finally {
+            clientWithRegion1.close();
+        }
+    }
+
+    /** Delete all the objects, including all versions if the service supports listing versions, under a prefix. */
+    private static void deleteAllUnder(String prefixToDelete) {
+        List<DeleteRemoteObjectSpec> toDeleteList = new ArrayList<>();
+        try {
+            for (VersionSummary v : clientWithRegion1.listVersions(bucketName, prefixToDelete, true /* useEncodeUrl*/, null /* maxKey */)) {
+                toDeleteList.add(new DeleteRemoteObjectSpec(v.getKey(), v.getVersionId()));
+            }
+        } catch (Exception e) {
+            // listVersions is not supported by every service, remove the objects without version ids.
+            toDeleteList.clear();
+            for (ObjectSummary o : clientWithRegion1.listObjectsV2(bucketName, prefixToDelete, null)) {
+                toDeleteList.add(new DeleteRemoteObjectSpec(o.getKey()));
+            }
+        }
+        try {
+            for (int from = 0; from < toDeleteList.size(); from += 1000) {
+                clientWithRegion1.deleteObjects(bucketName, toDeleteList.subList(from, Math.min(from + 1000, toDeleteList.size())));
+            }
         } catch (Exception e) {
             System.out.println("PerfMeasure cleanup fail. " + e);
             e.printStackTrace();
@@ -138,8 +153,8 @@ public class PerfMeasurement {
 
     private void measureOneFunc(FUNC_NAME func_name, int times) {
         switch (func_name) {
-            case GET_BUCKET_LOCATION:
-                measureGetBucketLocation(times);
+            case GET_BUCKET_REGION:
+                measureGetBucketRegion(times);
                 break;
             case GET_OBJECT:
                 measureGetObject(times);
@@ -177,7 +192,7 @@ public class PerfMeasurement {
         }
     }
     private void collectPerfStats(int times) {
-        measureGetBucketLocation(times);
+        measureGetBucketRegion(times);
         measureGetObject(times);
         measureGetObjectMetadata(times);
         measurePutObject(times);
@@ -189,16 +204,16 @@ public class PerfMeasurement {
         measureDeleteObject(times);
         measureDeleteObjects(times /* numOfFilesToDelete */);
     }
-    private void measureGetBucketLocation(int times) {
-        clientWithRegion1.setPerfMeasurement(FUNC_NAME.GET_BUCKET_LOCATION);
+    private void measureGetBucketRegion(int times) {
+        clientWithRegion1.setPerfMeasurement(FUNC_NAME.GET_BUCKET_REGION);
         for (int i = 0; i < times; i++) {
-            clientWithRegion1.getBucketLocation(bucketName);
+            clientWithRegion1.getBucketRegionThroughMetadata(bucketName);
         }
     }
     private void measureGetObjectMetadata(int times) {
         clientWithRegion1.setPerfMeasurement(FUNC_NAME.GET_OBJECT_METADATA);
         for (int i = 0; i < times; i++) {
-            clientWithRegion1.getObjectMetadata(bucketName, filePath1, putObjectResult1.getMetadata().getVersionId());
+            clientWithRegion1.getObjectMetadata(bucketName, filePath1, putObjectResult1.getVersionId());
         }
     }
     private void measureGetObject(int times) {
@@ -261,7 +276,7 @@ public class PerfMeasurement {
         clientWithRegion1.setPerfMeasurement(FUNC_NAME.LIST_VERSIONS);
         String testPrefix = prefix + "/versions_" + getRandomInt(1, 5000);
         String remoteFileName = testPrefix + '/' + EnvConstants.LOCAL_FILE_PATH_1;
-        PutObjectResult res = clientWithRegion1.putObject(bucketName, remoteFileName, EnvConstants.LOCAL_FILE_PATH_1);
+        PutResult res = clientWithRegion1.putObject(bucketName, remoteFileName, EnvConstants.LOCAL_FILE_PATH_1);
         for (int i = 0; i < times; i++) {
             clientWithRegion1.listVersions(bucketName, remoteFileName, false, null);
         }
@@ -281,7 +296,7 @@ public class PerfMeasurement {
         clientWithRegion1.setPerfMeasurement(FUNC_NAME.DELETE_OBJECT);
         int numFiles = times;
         String testPrefix = prefix + "/" + FUNC_NAME.DELETE_OBJECT.getName();
-        List<PutObjectResult> putFilesToDelete = uploadFilesForTesting(numFiles, testPrefix);
+        List<PutResult> putFilesToDelete = uploadFilesForTesting(numFiles, testPrefix);
         for (int i = 0; i < putFilesToDelete.size(); i++) {
             String fileName = "tempfile_" + i;
             clientWithRegion1.deleteObject(bucketName, testPrefix + '/' + fileName);
@@ -291,18 +306,18 @@ public class PerfMeasurement {
     private void measureDeleteObjects(int numFilesToDelete) {
         clientWithRegion1.setPerfMeasurement(FUNC_NAME.DELETE_OBJECTS);
         String testPrefix = prefix + "/" + FUNC_NAME.DELETE_OBJECTS.getName();
-        List<PutObjectResult> putFilesForTests = uploadFilesForTesting(numFilesToDelete, testPrefix);
+        List<PutResult> putFilesForTests = uploadFilesForTesting(numFilesToDelete, testPrefix);
         List<DeleteRemoteObjectSpec> toDelete = new ArrayList<>();
         for (int i = 0; i < putFilesForTests.size(); i++) {
-            PutObjectResult r = putFilesForTests.get(i);
+            PutResult r = putFilesForTests.get(i);
             String fileName = "tempfile_" + i;
             toDelete.add(new DeleteRemoteObjectSpec(testPrefix + '/' + fileName, r.getVersionId()));
         }
         clientWithRegion1.deleteObjects(bucketName, toDelete);
     }
-    private List<PutObjectResult> uploadFilesForTesting(int numFilesToUpload, String testPrefix) {
+    private List<PutResult> uploadFilesForTesting(int numFilesToUpload, String testPrefix) {
         clientWithRegion1.setMeasurementPerformance(false);
-        List<PutObjectResult> res = new ArrayList<>();
+        List<PutResult> res = new ArrayList<>();
         for (int i = 0; i < numFilesToUpload; i++) {
             String remoteFileName = testPrefix + "/tempfile_" + i;
             res.add(clientWithRegion1.putObject(bucketName,remoteFileName,  EnvConstants.LOCAL_FILE_PATH_1));
@@ -312,7 +327,7 @@ public class PerfMeasurement {
     }
 
     public enum FUNC_NAME {
-        GET_BUCKET_LOCATION("getBucketLocation"),
+        GET_BUCKET_REGION("getBucketRegion"),
         GET_OBJECT("getObject"),
         GET_OBJECT_METADATA("getObjectMetadata"),
         PUT_OBJECT("putObject"),
@@ -338,6 +353,10 @@ public class PerfMeasurement {
                 if (func_name.getName().equalsIgnoreCase(func)) {
                     return func_name;
                 }
+            }
+            // Name used by earlier versions of the suite.
+            if ("getBucketLocation".equalsIgnoreCase(func)) {
+                return GET_BUCKET_REGION;
             }
             return null;
         }
