@@ -14,14 +14,13 @@ cd snowflake-s3compat-api-test-suite
 
 export END_POINT=<your s3 compatible endpoint, eg: s3.example.com>
 export BUCKET_NAME_1=<a bucket to test with>
+export REGION_1=<region of the bucket>
 export S3COMPAT_ACCESS_KEY=<access key>
 export S3COMPAT_SECRET_KEY=<secret key>
 export REGION_2=<a region that is different than the region of the bucket>
 export NOT_ACCESSIBLE_BUCKET=<a bucket that is not accessible by the keys>
 export PREFIX_FOR_PAGE_LISTING=<a prefix of the bucket with over 1000 objects>
 export PAGE_LISTING_TOTAL_SIZE=<the number of objects under that prefix>
-# Optional, see "Variables needed for running tests" below.
-# export REGION_1=<region of the bucket>
 
 ./run-tests.sh
 ```
@@ -35,7 +34,7 @@ The suite talks to your service with the AWS SDK for Java v2:
 |---|---|
 | Endpoint | `END_POINT`, https unless a scheme is given |
 | Signing | SigV4 |
-| Region | `REGION_1`. If blank or unknown (for example `unknown`), `auto` for Cloudflare R2 endpoints (`*.r2.cloudflarestorage.com`) and `us-west-2` for every other endpoint. The region of a bucket is looked up as described in Troubleshooting item 1. |
+| Region | `REGION_1`. The region of a bucket is looked up as described in Troubleshooting item 1. |
 | Credentials | Static credentials; anonymous requests when none are given |
 | Checksums | The SDK default, a CRC checksum on every request (in a chunked body when uploading), is turned off: checksums are only calculated and validated when the API requires it. Many S3 compatible services reject the default. `DeleteObjects` requests carry a `Content-MD5` header. |
 | Uploads | Single `PutObject` request with a known content length (up to 5GB), no multipart upload |
@@ -71,7 +70,7 @@ Variables needed for running tests
        BUCKET_NAME_1              (required) The bucket name for testing, locate at REGION_1. Bucket versioning is optional.
        S3COMPAT_ACCESS_KEY        (required) Access key to used to acess to the above bucket.
        S3COMPAT_SECRET_KEY        (required) Secret key to used to access to the above bucket.
-       REGION_1                   Region for the above bucket, like us-east-1. If not provided, or unknown, the default region is used: "auto" for Cloudflare R2 endpoints, "us-west-2" otherwise. Set REGION_1 explicitly for other services.
+       REGION_1                   (required) Region for the above bucket, like us-east-1.
        REGION_2                   (required) Region that is different than REGION_1, like us-west-2.
        NOT_ACCESSIBLE_BUCKET      (required) A bucket that is not accessible by the provided keys, at REGION_1.
        PREFIX_FOR_PAGE_LISTING    (required) The prefix for testing listing large num of objects, at BUCKET_NAME_1, it needs to have over 1000 objects. The tests only read it.
