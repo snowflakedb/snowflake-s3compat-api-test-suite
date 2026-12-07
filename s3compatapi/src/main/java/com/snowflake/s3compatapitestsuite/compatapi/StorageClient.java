@@ -3,19 +3,24 @@
  */
 package com.snowflake.s3compatapitestsuite.compatapi;
 
-import com.amazonaws.services.s3.model.*;
+import com.snowflake.s3compatapitestsuite.perf.PerfMeasurement;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 
-/** Interface representing a storage client. */
-public interface StorageClient {
+/**
+ * Interface representing a storage client, implemented by {@link S3CompatStorageClient}.
+ *
+ * <p>Service errors (HTTP status codes of 300 and above) are reported as {@link S3CompatApiException}.
+ */
+public interface StorageClient extends AutoCloseable {
     /**
-     * Gets the geographical location where stored the specified bucket.
+     * Gets the region of a bucket with a HEAD bucket request: the "x-amz-bucket-region" header returned by the service
+     * (an empty region or "US" is us-east-1), also when the request is rejected because it was sent to the wrong region.
      * @param bucketName The name of the bucket to lookup.
-     * @return The location of the bucket.
+     * @return The region of the bucket.
      */
-    String getBucketLocation(String bucketName);
+    String getBucketRegionThroughMetadata(String bucketName);
     /**
      * Get the object by providing bucket name and key.
      * @param bucketName The name of the bucket containing the desired object.
@@ -24,7 +29,16 @@ public interface StorageClient {
      */
     S3CompatObject getObject(String bucketName, String key);
     /**
-     * Get the object by providing bucket name and key.
+     * Get a byte range of the object by providing bucket name and key.
+     * @param bucketName The name of the bucket containing the desired object.
+     * @param key The key in the specified bucket under which the object is stored.
+     * @param start First byte of the range (inclusive), null to read the whole object.
+     * @param end Last byte of the range (inclusive), null to read until the end of the object.
+     * @return The object.
+     */
+    S3CompatObject getObject(String bucketName, String key, @Nullable Long start, @Nullable Long end);
+    /**
+     * Get the object metadata by providing bucket name and key.
      * @param bucketName The name of the bucket containing the desired object
      * @param key The key in the specified bucket under which the object is stored.
      * @param versionId VersionId to request metadata about a specific version
@@ -35,24 +49,29 @@ public interface StorageClient {
      * Write an object to a remote storage location.
      * @param bucketName The name of an existing bucket, to which the new object will be uploaded.
      * @param key The key under which to store the new object.
-     * @param fileName The name of the file to upload to Amazon S3.
+     * @param fileName The name of the local file to upload.
      * @return return the put object result
      */
-    PutObjectResult putObject(String bucketName, String key, String fileName) ;
+    PutResult putObject(String bucketName, String key, String fileName);
     /**
      * Write an object to a remote storage location per the spec.
      * @param writeObjectSpec Wrapper for the information of the object to write.
      * @return result of the writing operation.
      */
-    PutObjectResult putObject(WriteObjectSpec writeObjectSpec);
+    PutResult putObject(WriteObjectSpec writeObjectSpec);
     /**
      * List objects V2 by providing bucket name and prefix of the object.
      * @param bucketName Name of the bucket
      * @param prefix A parameter restricting the response to keys beginning with the specified prefix.
-     * @param maxKeys The optional parameter indicating the maximum number of keys to include in the response
-     * @return list of objects summaries.
+     * @param maxKeys The optional parameter indicating the maximum number of keys to include in each response page
+     * @return list of objects summaries, all pages.
      */
-    List<S3ObjectSummary> listObjectsV2(String bucketName, String prefix, @Nullable Integer maxKeys) ;
+    List<ObjectSummary> listObjectsV2(String bucketName, String prefix, @Nullable Integer maxKeys);
+    /**
+     * Same as {@link #listObjectsV2(String, String, Integer)}, recording the time under the given perf function.
+     * @param funcName Either LIST_OBJECTS_V2 or LIST_LARGE_NUM_OBJECTS.
+     */
+    List<ObjectSummary> listObjectsV2(String bucketName, String prefix, @Nullable Integer maxKeys, PerfMeasurement.FUNC_NAME funcName);
     /**
      * List all versions in a location.
      *
@@ -62,7 +81,7 @@ public interface StorageClient {
      * @param maxKey The optional parameter indicating the maximum number of keys to include in the response.
      * @return list of versions
      */
-    List<S3VersionSummary> listVersions(String bucketName, String key, boolean useUrlEncoding, @Nullable Integer maxKey) ;
+    List<VersionSummary> listVersions(String bucketName, String key, boolean useUrlEncoding, @Nullable Integer maxKey);
     /**
      * Deletes the specified object in the specified bucket.
      * @param bucketName Name of the bucket that contains the object to delete.
@@ -84,8 +103,7 @@ public interface StorageClient {
      */
     int deleteObjects(String bucketName, String prefixPath);
     /**
-     * Copy all objects from srcPath to dstPath. It will copy all objects with srcPath as prefix in their key,
-     * and replace srcPath in their full path with dstPath as the destination.
+     * Copy an object.
      * @param sourceBucket Bucket name of the source object of the copy.
      * @param sourceKey Name of the source object of the copy.
      * @param sourceFileVersionId Version id of the source object of the copy.
@@ -99,12 +117,21 @@ public interface StorageClient {
      */
     void setRegion(@Nullable String region);
     /**
-     * Generate a pre-signed URL.
+     * Generate a pre-signed GET URL.
      * @param bucketName Bucket name.
      * @param key The key in the specified bucket under which the object is stored.
-     * @param expiryTimeInSec expiry time in seconds
-     * @param contentType Content type (e.g. "image/jpeg")
-     * @return a string of pre-signe url.
+     * @param expiryTimeInSec expiry time in seconds, a negative value means the default of one hour.
+     * @param contentType Content type (e.g. "image/jpeg"), may be null.
+     * @return a string of pre-signed url.
      */
-    String generatePresignedUrl(String bucketName, String key, int expiryTimeInSec, String contentType);
+    String generatePresignedUrl(String bucketName, String key, int expiryTimeInSec, @Nullable String contentType);
+
+    /** Enable or disable recording of the elapsed time of the APIs. */
+    void setMeasurementPerformance(boolean measurementPerformance);
+    /** Select the API whose elapsed time is recorded. */
+    void setPerfMeasurement(PerfMeasurement.FUNC_NAME funcName);
+
+    /** Release the resources (connections, threads) held by this client. */
+    @Override
+    void close();
 }

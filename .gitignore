@@ -393,3 +393,10 @@ dmypy.json
 .pyre/
 
 # End of https://www.gitignore.io/api/c,c++,node,java,python,intellij,netbeans
+
+### S3Compat API test suite ###
+# Created by the 5GB put test.
+s3compatapi/src/main/resources/largeFile.txt
+# Perf stats written to the working directory by PerfStatsApp.
+*.tsdb2
+s3compatapi-performance-monitoring.txt
